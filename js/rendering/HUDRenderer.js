@@ -181,10 +181,12 @@ export class HUDRenderer {
     ctx.font = 'bold 17px Consolas, monospace';
     ctx.fillText(`${model.completedTargets}/${model.totalTargets}`, 382, 51);
 
-    ctx.fillStyle = COLORS.ivoryMuted;
-    ctx.font = '12px Consolas, monospace';
+    const hasLimit = typeof model.timeRemaining === 'number';
+    const timeText = hasLimit ? formatTime(model.timeRemaining) : formatTime(model.levelTime);
+    ctx.fillStyle = hasLimit && model.timeRemaining <= 25 ? COLORS.danger : COLORS.ivoryMuted;
+    ctx.font = hasLimit ? 'bold 12px Consolas, monospace' : '12px Consolas, monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(formatTime(model.levelTime), 500, 50);
+    ctx.fillText(hasLimit ? `⏱ ${timeText}` : timeText, 500, 50);
 
     // 2. Orbital / Retrograde Phase Dial (center-left)
     const retro = model.retrograde;

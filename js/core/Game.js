@@ -143,6 +143,10 @@ export class Game {
     const level = this.levelManager.getCurrentLevel();
     const selectedChamber = this.autoclaveSystem.getSelected();
     const selectedLaneId = selectedChamber ? selectedChamber.laneId : null;
+    const timeRemaining =
+      typeof level.timeLimitSeconds === 'number'
+        ? Math.max(0, level.timeLimitSeconds - this.levelElapsedTime)
+        : null;
     return {
       levelNumber: level.number,
       levelTitle: level.title,
@@ -150,6 +154,7 @@ export class Game {
       completedTargets: this.autoclaveSystem.getCompletedCount(),
       totalTargets: this.autoclaveSystem.getTotalCount(),
       levelTime: this.levelElapsedTime,
+      timeRemaining,
       retrograde: this.lastRetrogradeSnapshot,
       noiseLevel: this.noiseSystem.level,
       noiseBand: this.noiseSystem.getBand(),
@@ -293,6 +298,19 @@ export class Game {
 
     if (this.state.isGameplayActive()) {
       this.levelElapsedTime += dt;
+      const currentLevel = this.levelManager.getCurrentLevel();
+      if (
+        typeof currentLevel.timeLimitSeconds === 'number' &&
+        this.levelElapsedTime >= currentLevel.timeLimitSeconds
+      ) {
+        this.triggerGameOver(
+          'Orbital Sterilization Window Expired',
+          'Engage Lane A first and let it sterilize while you switch (TAB/Q or click) to align and pressurize Lane B.'
+        );
+        this.input.endFrame();
+        return;
+      }
+
       this.notifications.update(dt);
       const hudModel = this.buildHUDModel();
       this.interactiveZones = this.hudRenderer.buildZones(hudModel, {

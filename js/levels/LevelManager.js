@@ -1,10 +1,11 @@
 import { LEVEL_1 } from './level1.js';
+import { LEVEL_2 } from './level2.js';
 
 /**
  * Manages level definitions, active level progression, and clean system resets.
  */
 export class LevelManager {
-  constructor(levels = [LEVEL_1]) {
+  constructor(levels = [LEVEL_1, LEVEL_2]) {
     this.levels = levels;
     this.currentIndex = 0;
   }
