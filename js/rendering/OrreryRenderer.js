@@ -163,6 +163,18 @@ export class OrreryRenderer {
     ctx.stroke();
 
     // Planetary body (brass + celestial core)
+    const isTransitBlocked = Boolean(retrogradeState?.blockedByLane?.get(orrery.id));
+    if (isRetrograde || isWarning) {
+      const auraRadius = isTransitBlocked ? 28 : 21;
+      const auraAlpha = isTransitBlocked
+        ? 0.42 + 0.18 * Math.sin(elapsedTime * 10)
+        : 0.24 + 0.1 * Math.sin(elapsedTime * 6);
+      ctx.fillStyle = withAlpha(isTransitBlocked ? COLORS.danger : COLORS.warn, auraAlpha);
+      ctx.beginPath();
+      ctx.arc(planetPos.x, planetPos.y, auraRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     const pGrad = ctx.createRadialGradient(
       planetPos.x - 3,
       planetPos.y - 3,
@@ -178,9 +190,15 @@ export class OrreryRenderer {
     ctx.beginPath();
     ctx.arc(planetPos.x, planetPos.y, 13, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = COLORS.brassBright;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = isTransitBlocked ? COLORS.danger : COLORS.brassBright;
+    ctx.lineWidth = isTransitBlocked ? 2.5 : 2;
     ctx.stroke();
+
+    // Direction indicator glyph near planet
+    ctx.fillStyle = isRetrograde ? COLORS.warn : COLORS.celestial;
+    ctx.font = 'bold 11px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(isRetrograde ? '↺' : '↻', planetPos.x, planetPos.y + 4);
 
     // Central brass hub spindle
     const hubGrad = ctx.createRadialGradient(cx - 5, cy - 5, 3, cx, cy, 24);

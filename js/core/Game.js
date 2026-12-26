@@ -7,6 +7,7 @@ import { ArmSystem } from '../systems/ArmSystem.js';
 import { AutoclaveSystem } from '../systems/AutoclaveSystem.js';
 import { PressureSystem } from '../systems/PressureSystem.js';
 import { SterilizationSystem } from '../systems/SterilizationSystem.js';
+import { RetrogradeSystem } from '../systems/RetrogradeSystem.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
@@ -86,12 +87,15 @@ export class Game {
     this.autoclaveSystem = new AutoclaveSystem();
     this.pressureSystem = new PressureSystem();
     this.sterilizationSystem = new SterilizationSystem();
+    this.retrogradeSystem = new RetrogradeSystem();
+    this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
 
     this.orrerySystem.configure(DEFAULT_LANES);
     this.armSystem.configure(DEFAULT_LANES);
     this.autoclaveSystem.configure(DEFAULT_LANES);
     this.pressureSystem.configure(DEFAULT_LANES);
     this.sterilizationSystem.configure(DEFAULT_LANES);
+    this.retrogradeSystem.configure({ calibrationDelay: 12 });
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
@@ -174,20 +178,35 @@ export class Game {
 
     if (this.state.isGameplayActive()) {
       const selectedLaneId = this.autoclaveSystem.getSelectedLaneId();
-      this.orrerySystem.update(dt, 1, 1);
+      const retro = this.retrogradeSystem.update(dt, this.orrerySystem, this.armSystem);
+      this.lastRetrogradeSnapshot = retro;
+
+      this.orrerySystem.update(dt, retro.orbitalDirection, retro.speedMultiplier);
 
       const armDir = this.input.getArmDirection();
-      this.armSystem.update(dt, selectedLaneId, armDir, 1, 1);
+      this.armSystem.update(
+        dt,
+        selectedLaneId,
+        armDir,
+        retro.orbitalDirection,
+        retro.driftMultiplier
+      );
 
       const pressureDir = this.input.getPressureDirection();
       this.pressureSystem.update(dt, selectedLaneId, pressureDir, this.autoclaveSystem);
 
-      this.autoclaveSystem.syncStates(dt, this.armSystem, this.pressureSystem);
+      this.autoclaveSystem.syncStates(
+        dt,
+        this.armSystem,
+        this.pressureSystem,
+        retro.blockedByLane
+      );
       this.sterilizationSystem.update(
         dt,
         this.autoclaveSystem,
         this.armSystem,
-        this.pressureSystem
+        this.pressureSystem,
+        retro.blockedByLane
       );
     }
 
@@ -209,7 +228,8 @@ export class Game {
         ctx,
         this.orrerySystem.orreries,
         selectedLaneId,
-        this.elapsedTime
+        this.elapsedTime,
+        this.lastRetrogradeSnapshot
       );
       for (const orrery of this.orrerySystem.orreries) {
         this.spriteRenderer.renderLanePressureColumn(
