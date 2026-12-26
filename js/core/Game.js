@@ -7,10 +7,11 @@ import { ArmSystem } from '../systems/ArmSystem.js';
 import { AutoclaveSystem } from '../systems/AutoclaveSystem.js';
 import { PressureSystem } from '../systems/PressureSystem.js';
 import { SterilizationSystem } from '../systems/SterilizationSystem.js';
-import { RetrogradeSystem } from '../systems/RetrogradeSystem.js';
+import { RetrogradeSystem, ORBIT_PHASES } from '../systems/RetrogradeSystem.js';
 import { SentrySystem } from '../systems/SentrySystem.js';
 import { NoiseSystem } from '../systems/NoiseSystem.js';
 import { CollisionSystem } from '../systems/CollisionSystem.js';
+import { LevelManager } from '../levels/LevelManager.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
@@ -19,61 +20,8 @@ import { HUDRenderer } from '../rendering/HUDRenderer.js';
 import { MenuUI } from '../ui/Menu.js';
 import { NotificationManager } from '../ui/Notifications.js';
 
-const DEFAULT_LANES = [
-  {
-    id: 'lane-a',
-    label: 'LANE A — WEST ORRERY',
-    chamberLabel: 'CHAMBER A',
-    trayId: 'TRAY A-01',
-    trayName: 'Primary Specimen Tray',
-    cx: 315,
-    cy: 342,
-    outerRadius: 172,
-    midRadius: 132,
-    innerRadius: 82,
-    armLength: 154,
-    initialPlanetAngle: 200,
-    planetSpeed: 18,
-    initialArmAngle: 120,
-    targetAngle: 315,
-    alignmentTolerance: 16,
-    armControlSpeed: 84,
-    armDriftSpeed: 2.5,
-    initialPressure: 22,
-    safePressureMin: 36,
-    safePressureMax: 68,
-    criticalPressureMin: 86,
-    active: true,
-  },
-  {
-    id: 'lane-b',
-    label: 'LANE B — EAST ORRERY',
-    chamberLabel: 'CHAMBER B',
-    trayId: 'TRAY B-02',
-    trayName: 'Auxiliary Specimen Tray',
-    cx: 965,
-    cy: 342,
-    outerRadius: 172,
-    midRadius: 132,
-    innerRadius: 82,
-    armLength: 154,
-    initialPlanetAngle: 40,
-    planetSpeed: 22,
-    initialArmAngle: 230,
-    targetAngle: 45,
-    alignmentTolerance: 12,
-    armControlSpeed: 84,
-    armDriftSpeed: 4,
-    initialPressure: 22,
-    safePressureMin: 40,
-    safePressureMax: 65,
-    criticalPressureMin: 84,
-    active: false,
-  },
-];
-
 /**
- * Root game coordinator managing canvas, loop, state, systems, and rendering.
+ * Root game coordinator managing canvas, loop, state, levels, systems, and rendering.
  */
 export class Game {
   constructor(canvas, overlayRoot) {
@@ -82,7 +30,10 @@ export class Game {
     this.overlayRoot = overlayRoot;
     this.state = new GameStateManager(STATES.MENU);
     this.elapsedTime = 0;
+    this.levelElapsedTime = 0;
+    this.totalRunTime = 0;
     this.muted = false;
+    this.levelOutcomeHandled = false;
 
     this.input = new InputManager(this.canvasManager, () => this.state.isGameplayActive());
     this.input.onAction((action) => this.handleInputAction(action));
@@ -96,17 +47,10 @@ export class Game {
     this.sentrySystem = new SentrySystem();
     this.noiseSystem = new NoiseSystem();
     this.collisionSystem = new CollisionSystem();
+    this.levelManager = new LevelManager();
+
     this.interactiveZones = [];
     this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
-
-    this.orrerySystem.configure(DEFAULT_LANES);
-    this.armSystem.configure(DEFAULT_LANES);
-    this.autoclaveSystem.configure(DEFAULT_LANES);
-    this.pressureSystem.configure(DEFAULT_LANES);
-    this.sterilizationSystem.configure(DEFAULT_LANES);
-    this.retrogradeSystem.configure({ calibrationDelay: 12 });
-    this.sentrySystem.configure([{ id: 'sentry-1', startY: 220, patrolSpeed: 48, sensitivity: 0.85 }]);
-    this.noiseSystem.configure();
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
@@ -114,12 +58,14 @@ export class Game {
     this.spriteRenderer = new SpriteRenderer();
     this.hudRenderer = new HUDRenderer();
     this.notifications = new NotificationManager();
-    this.levelElapsedTime = 0;
+
     this.menuUI = new MenuUI(overlayRoot, {
       onStartGame: () => this.startNewGame(),
       onHowToPlay: () => this.state.transition(STATES.HOW_TO_PLAY),
       onToggleMute: () => this.toggleMute(),
     });
+
+    this.loadLevel(0);
 
     this.state.onChange((nextState, prevState, payload) => {
       this.handleStateChange(nextState, prevState, payload);
@@ -136,7 +82,34 @@ export class Game {
     this.loop.start();
   }
 
+  loadLevel(index) {
+    this.levelManager.setLevelIndex(index);
+    const level = this.levelManager.applyCurrentLevel({
+      orrerySystem: this.orrerySystem,
+      armSystem: this.armSystem,
+      autoclaveSystem: this.autoclaveSystem,
+      pressureSystem: this.pressureSystem,
+      sterilizationSystem: this.sterilizationSystem,
+      retrogradeSystem: this.retrogradeSystem,
+      sentrySystem: this.sentrySystem,
+      noiseSystem: this.noiseSystem,
+    });
+    this.levelElapsedTime = 0;
+    this.levelOutcomeHandled = false;
+    this.interactiveZones = [];
+    this.notifications.reset();
+    this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
+    return level;
+  }
+
   startNewGame() {
+    this.totalRunTime = 0;
+    this.loadLevel(0);
+    this.state.transition(STATES.PLAYING);
+  }
+
+  restartCurrentLevel() {
+    this.loadLevel(this.levelManager.currentIndex);
     this.state.transition(STATES.PLAYING);
   }
 
@@ -167,12 +140,13 @@ export class Game {
   }
 
   buildHUDModel() {
+    const level = this.levelManager.getCurrentLevel();
     const selectedChamber = this.autoclaveSystem.getSelected();
     const selectedLaneId = selectedChamber ? selectedChamber.laneId : null;
     return {
-      levelNumber: 1,
-      levelTitle: 'Controlled Calibration',
-      objectiveShort: 'Align arm, hold SAFE pressure, sterilize TRAY A-01',
+      levelNumber: level.number,
+      levelTitle: level.title,
+      objectiveShort: level.objectiveShort,
       completedTargets: this.autoclaveSystem.getCompletedCount(),
       totalTargets: this.autoclaveSystem.getTotalCount(),
       levelTime: this.levelElapsedTime,
@@ -204,12 +178,22 @@ export class Game {
       return;
     }
 
+    if (action === 'restart' && this.state.canRestart()) {
+      this.restartCurrentLevel();
+      return;
+    }
+
     if (!this.state.isGameplayActive()) {
       return;
     }
 
     if (action === 'switch_target') {
-      this.autoclaveSystem.cycleSelection();
+      if (this.autoclaveSystem.cycleSelection()) {
+        const sel = this.autoclaveSystem.getSelected();
+        if (sel) {
+          this.notifications.push(`Selected ${sel.label} (${sel.tray.id})`, 'info', 1.8);
+        }
+      }
     } else if (action === 'activate') {
       this.toggleSelectedAutoclave();
     }
@@ -279,6 +263,29 @@ export class Game {
     }
   }
 
+  triggerGameOver(reason, tip) {
+    if (this.levelOutcomeHandled) {
+      return;
+    }
+    this.levelOutcomeHandled = true;
+    this.state.transition(STATES.GAME_OVER, { reason, tip });
+  }
+
+  triggerLevelComplete() {
+    if (this.levelOutcomeHandled) {
+      return;
+    }
+    this.levelOutcomeHandled = true;
+    this.totalRunTime += this.levelElapsedTime;
+    const level = this.levelManager.getCurrentLevel();
+    this.state.transition(STATES.LEVEL_COMPLETE, {
+      levelNumber: level.number,
+      levelTitle: level.title,
+      levelTime: this.levelElapsedTime,
+      hasNextLevel: this.levelManager.hasNextLevel(),
+    });
+  }
+
   update(dt) {
     if (!this.state.is(STATES.PAUSED)) {
       this.elapsedTime += dt;
@@ -301,6 +308,20 @@ export class Game {
       const retro = this.retrogradeSystem.update(dt, this.orrerySystem, this.armSystem);
       this.lastRetrogradeSnapshot = retro;
 
+      if (retro.phaseChanged) {
+        if (retro.phase === ORBIT_PHASES.WARNING) {
+          this.notifications.push('Retrograde planetary reversal imminent!', 'warn', 3.0);
+        } else if (retro.phase === ORBIT_PHASES.RETROGRADE) {
+          this.notifications.push(
+            'RETROGRADE ACTIVE — Arms reverse drift & amplify mechanical noise!',
+            'warn',
+            3.2
+          );
+        } else if (retro.phase === ORBIT_PHASES.PROGRADE) {
+          this.notifications.push('Prograde orbit restored — stable window open.', 'safe', 2.4);
+        }
+      }
+
       this.orrerySystem.update(dt, retro.orbitalDirection, retro.speedMultiplier);
 
       const armDir = this.input.getArmDirection();
@@ -312,12 +333,11 @@ export class Game {
         retro.driftMultiplier
       );
 
-      // Physical circle-collision check between planetary body and epicycle arm during retrograde
       const planetCollisions = this.collisionSystem.detectPlanetaryArmCollisions(
         this.orrerySystem,
         this.armSystem
       );
-      if (retro.phase === 'RETROGRADE' && planetCollisions.size > 0) {
+      if (retro.phase === ORBIT_PHASES.RETROGRADE && planetCollisions.size > 0) {
         for (const laneId of planetCollisions) {
           retro.blockedByLane.set(laneId, true);
         }
@@ -330,6 +350,15 @@ export class Game {
         pressureDir,
         this.autoclaveSystem
       );
+
+      if (pressureResult.breachedLaneId) {
+        this.triggerGameOver(
+          'Autoclave Overpressure Rupture',
+          'Vent excess pressure (S / Down Arrow) whenever the gauge rises past the SAFE band into HIGH or CRITICAL.'
+        );
+        this.input.endFrame();
+        return;
+      }
 
       this.autoclaveSystem.syncStates(
         dt,
@@ -345,11 +374,26 @@ export class Game {
         retro.blockedByLane
       );
 
+      for (const completed of sterilizeResult.completedNow) {
+        this.notifications.push(`${completed.tray.id} STERILIZED AND SEALED!`, 'safe', 3.0);
+      }
+
       for (const interrupted of sterilizeResult.interruptedNow) {
         this.noiseSystem.addSpike(this.noiseSystem.config.interruptSpike, {
           x: interrupted.x,
           y: interrupted.y,
         });
+        this.notifications.push(
+          `${interrupted.label} interrupted: ${interrupted.statusReason}`,
+          'warn',
+          2.6
+        );
+      }
+
+      if (this.autoclaveSystem.areAllCompleted()) {
+        this.triggerLevelComplete();
+        this.input.endFrame();
+        return;
       }
 
       const activeOrrery = this.orrerySystem.getById(selectedLaneId);
@@ -367,7 +411,13 @@ export class Game {
         noiseState.origin,
         noiseState.level
       );
-      this.sentrySystem.update(dt, noiseState.level, noiseState.origin);
+      const sentryResult = this.sentrySystem.update(dt, noiseState.level, noiseState.origin);
+      if (sentryResult.triggeredSentry) {
+        this.triggerGameOver(
+          'Sound-Sensitive Sentry Awakened',
+          'Pause adjustments briefly to let mechanical noise decay, especially during Retrograde cycles or when a sentry passes nearby.'
+        );
+      }
     } else {
       this.canvasManager.setCursor('default');
       this.input.consumeClicks();
