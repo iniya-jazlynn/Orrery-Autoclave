@@ -1,5 +1,6 @@
 import { COLORS, withAlpha } from '../utils/colors.js';
 import { AUTOCLAVE_STATES } from '../entities/Autoclave.js';
+import { PRESSURE_ZONES } from '../systems/PressureSystem.js';
 import { degToRad } from '../utils/math.js';
 import { drawRoundedRect } from '../utils/helpers.js';
 
@@ -216,6 +217,120 @@ export class SpriteRenderer {
     ctx.font = 'bold 10px Consolas, monospace';
     ctx.fillStyle = accent;
     ctx.fillText(state, 0, 40);
+
+    ctx.restore();
+  }
+
+  renderLanePressureColumn(ctx, orrery, pressureLane, isSelected) {
+    if (!orrery.active || !pressureLane) {
+      return;
+    }
+
+    const isLeftLane = orrery.cx < 640;
+    const gx = isLeftLane ? orrery.cx - orrery.outerRadius - 72 : orrery.cx + orrery.outerRadius + 24;
+    const gy = orrery.cy - 108;
+    const gw = 46;
+    const gh = 216;
+
+    ctx.save();
+
+    // Brass manifold housing
+    drawRoundedRect(ctx, gx, gy, gw, gh, 8);
+    ctx.fillStyle = 'rgba(13, 20, 34, 0.92)';
+    ctx.fill();
+    ctx.strokeStyle = isSelected ? COLORS.brassBright : COLORS.brassDark;
+    ctx.lineWidth = isSelected ? 2 : 1.4;
+    ctx.stroke();
+
+    const barX = gx + 12;
+    const barY = gy + 24;
+    const barW = 22;
+    const barH = gh - 62;
+
+    // Draw banded regions (bottom = 0, top = 100)
+    const yFromVal = (val) => barY + barH * (1 - val / 100);
+
+    // LOW band
+    ctx.fillStyle = withAlpha(COLORS.low, 0.25);
+    ctx.fillRect(barX, yFromVal(pressureLane.safeMin), barW, yFromVal(0) - yFromVal(pressureLane.safeMin));
+
+    // SAFE band
+    ctx.fillStyle = withAlpha(COLORS.safe, 0.32);
+    ctx.fillRect(
+      barX,
+      yFromVal(pressureLane.safeMax),
+      barW,
+      yFromVal(pressureLane.safeMin) - yFromVal(pressureLane.safeMax)
+    );
+
+    // HIGH band
+    ctx.fillStyle = withAlpha(COLORS.warn, 0.28);
+    ctx.fillRect(
+      barX,
+      yFromVal(pressureLane.criticalMin),
+      barW,
+      yFromVal(pressureLane.safeMax) - yFromVal(pressureLane.criticalMin)
+    );
+
+    // CRITICAL band
+    ctx.fillStyle = withAlpha(COLORS.danger, 0.36);
+    ctx.fillRect(barX, yFromVal(100), barW, yFromVal(pressureLane.criticalMin) - yFromVal(100));
+
+    // Current mercury/steam column
+    const fillColor =
+      pressureLane.zone === PRESSURE_ZONES.SAFE
+        ? COLORS.safe
+        : pressureLane.zone === PRESSURE_ZONES.HIGH
+          ? COLORS.warn
+          : pressureLane.zone === PRESSURE_ZONES.CRITICAL
+            ? COLORS.danger
+            : COLORS.low;
+
+    const topY = yFromVal(pressureLane.value);
+    ctx.fillStyle = fillColor;
+    ctx.fillRect(barX + 4, topY, barW - 8, yFromVal(0) - topY);
+
+    // Safe band bracket lines
+    ctx.strokeStyle = COLORS.safe;
+    ctx.lineWidth = 1.6;
+    for (const bound of [pressureLane.safeMin, pressureLane.safeMax]) {
+      const by = yFromVal(bound);
+      ctx.beginPath();
+      ctx.moveTo(barX - 3, by);
+      ctx.lineTo(barX + barW + 3, by);
+      ctx.stroke();
+    }
+
+    // Needle pointer
+    ctx.fillStyle = COLORS.ivory;
+    ctx.beginPath();
+    ctx.moveTo(barX - 5, topY);
+    ctx.lineTo(barX + 1, topY - 4);
+    ctx.lineTo(barX + 1, topY + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Header label
+    ctx.fillStyle = COLORS.brassBright;
+    ctx.font = 'bold 9px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('kPa', gx + gw / 2, gy + 15);
+
+    // Numeric & zone footer
+    ctx.fillStyle = COLORS.ivory;
+    ctx.font = 'bold 12px Consolas, monospace';
+    ctx.fillText(`${Math.round(pressureLane.value)}`, gx + gw / 2, gy + gh - 22);
+
+    ctx.fillStyle = fillColor;
+    ctx.font = 'bold 9px Consolas, monospace';
+    const shortZone = pressureLane.zone === PRESSURE_ZONES.CRITICAL ? 'CRIT!' : pressureLane.zone;
+    ctx.fillText(shortZone, gx + gw / 2, gy + gh - 8);
+
+    // Overpressure breach warning bar if critical
+    if (pressureLane.breachProgress > 1) {
+      ctx.fillStyle = COLORS.danger;
+      ctx.fillRect(gx + 4, gy - 8, (gw - 8) * (pressureLane.breachProgress / 100), 5);
+    }
 
     ctx.restore();
   }

@@ -5,6 +5,7 @@ import { InputManager } from '../systems/InputManager.js';
 import { OrrerySystem } from '../systems/OrrerySystem.js';
 import { ArmSystem } from '../systems/ArmSystem.js';
 import { AutoclaveSystem } from '../systems/AutoclaveSystem.js';
+import { PressureSystem } from '../systems/PressureSystem.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
@@ -31,6 +32,10 @@ const DEFAULT_LANES = [
     alignmentTolerance: 16,
     armControlSpeed: 84,
     armDriftSpeed: 2.5,
+    initialPressure: 22,
+    safePressureMin: 36,
+    safePressureMax: 68,
+    criticalPressureMin: 86,
     active: true,
   },
   {
@@ -52,6 +57,10 @@ const DEFAULT_LANES = [
     alignmentTolerance: 12,
     armControlSpeed: 84,
     armDriftSpeed: 4,
+    initialPressure: 22,
+    safePressureMin: 40,
+    safePressureMax: 65,
+    criticalPressureMin: 84,
     active: false,
   },
 ];
@@ -74,9 +83,12 @@ export class Game {
     this.orrerySystem = new OrrerySystem();
     this.armSystem = new ArmSystem();
     this.autoclaveSystem = new AutoclaveSystem();
+    this.pressureSystem = new PressureSystem();
+
     this.orrerySystem.configure(DEFAULT_LANES);
     this.armSystem.configure(DEFAULT_LANES);
     this.autoclaveSystem.configure(DEFAULT_LANES);
+    this.pressureSystem.configure(DEFAULT_LANES);
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
@@ -137,7 +149,8 @@ export class Game {
       const chamber = this.autoclaveSystem.getSelected();
       if (chamber) {
         const arm = this.armSystem.getArm(chamber.laneId);
-        const canEngage = Boolean(arm && arm.isAligned);
+        const isSafe = this.pressureSystem.isSafe(chamber.laneId);
+        const canEngage = Boolean(arm && arm.isAligned && isSafe);
         chamber.toggleEngage(canEngage);
       }
     }
@@ -159,9 +172,14 @@ export class Game {
     if (this.state.isGameplayActive()) {
       const selectedLaneId = this.autoclaveSystem.getSelectedLaneId();
       this.orrerySystem.update(dt, 1, 1);
+
       const armDir = this.input.getArmDirection();
       this.armSystem.update(dt, selectedLaneId, armDir, 1, 1);
-      this.autoclaveSystem.syncStates(dt, this.armSystem);
+
+      const pressureDir = this.input.getPressureDirection();
+      this.pressureSystem.update(dt, selectedLaneId, pressureDir, this.autoclaveSystem);
+
+      this.autoclaveSystem.syncStates(dt, this.armSystem, this.pressureSystem);
     }
 
     this.input.consumeClicks();
@@ -184,6 +202,14 @@ export class Game {
         selectedLaneId,
         this.elapsedTime
       );
+      for (const orrery of this.orrerySystem.orreries) {
+        this.spriteRenderer.renderLanePressureColumn(
+          ctx,
+          orrery,
+          this.pressureSystem.getLane(orrery.id),
+          orrery.id === selectedLaneId
+        );
+      }
       for (const arm of this.armSystem.getAllArms()) {
         this.spriteRenderer.renderEpicycleArm(
           ctx,
