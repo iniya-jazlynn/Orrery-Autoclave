@@ -3,9 +3,11 @@ import { GameLoop } from './GameLoop.js';
 import { GameStateManager, STATES } from './GameState.js';
 import { InputManager } from '../systems/InputManager.js';
 import { OrrerySystem } from '../systems/OrrerySystem.js';
+import { ArmSystem } from '../systems/ArmSystem.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
+import { SpriteRenderer } from '../rendering/SpriteRenderer.js';
 import { MenuUI } from '../ui/Menu.js';
 
 const DEFAULT_LANES = [
@@ -17,8 +19,14 @@ const DEFAULT_LANES = [
     outerRadius: 172,
     midRadius: 132,
     innerRadius: 82,
+    armLength: 154,
     initialPlanetAngle: 200,
     planetSpeed: 18,
+    initialArmAngle: 120,
+    targetAngle: 315,
+    alignmentTolerance: 16,
+    armControlSpeed: 84,
+    armDriftSpeed: 2.5,
     active: true,
   },
   {
@@ -29,8 +37,14 @@ const DEFAULT_LANES = [
     outerRadius: 172,
     midRadius: 132,
     innerRadius: 82,
+    armLength: 154,
     initialPlanetAngle: 40,
     planetSpeed: 22,
+    initialArmAngle: 230,
+    targetAngle: 45,
+    alignmentTolerance: 12,
+    armControlSpeed: 84,
+    armDriftSpeed: 4,
     active: false,
   },
 ];
@@ -52,11 +66,14 @@ export class Game {
     this.input.onAction((action) => this.handleInputAction(action));
 
     this.orrerySystem = new OrrerySystem();
+    this.armSystem = new ArmSystem();
     this.orrerySystem.configure(DEFAULT_LANES);
+    this.armSystem.configure(DEFAULT_LANES);
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
     this.orreryRenderer = new OrreryRenderer();
+    this.spriteRenderer = new SpriteRenderer();
     this.menuUI = new MenuUI(overlayRoot, {
       onStartGame: () => this.startNewGame(),
       onHowToPlay: () => this.state.transition(STATES.HOW_TO_PLAY),
@@ -117,6 +134,8 @@ export class Game {
 
     if (this.state.isGameplayActive()) {
       this.orrerySystem.update(dt, 1, 1);
+      const armDir = this.input.getArmDirection();
+      this.armSystem.update(dt, this.selectedLaneId, armDir, 1, 1);
     }
 
     this.input.consumeClicks();
@@ -138,6 +157,14 @@ export class Game {
         this.selectedLaneId,
         this.elapsedTime
       );
+      for (const arm of this.armSystem.getAllArms()) {
+        this.spriteRenderer.renderEpicycleArm(
+          ctx,
+          arm,
+          arm.laneId === this.selectedLaneId,
+          this.elapsedTime
+        );
+      }
     }
   }
 }
