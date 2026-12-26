@@ -9,6 +9,7 @@ import { PressureSystem } from '../systems/PressureSystem.js';
 import { SterilizationSystem } from '../systems/SterilizationSystem.js';
 import { RetrogradeSystem } from '../systems/RetrogradeSystem.js';
 import { SentrySystem } from '../systems/SentrySystem.js';
+import { NoiseSystem } from '../systems/NoiseSystem.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
@@ -90,6 +91,7 @@ export class Game {
     this.sterilizationSystem = new SterilizationSystem();
     this.retrogradeSystem = new RetrogradeSystem();
     this.sentrySystem = new SentrySystem();
+    this.noiseSystem = new NoiseSystem();
     this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
 
     this.orrerySystem.configure(DEFAULT_LANES);
@@ -99,6 +101,7 @@ export class Game {
     this.sterilizationSystem.configure(DEFAULT_LANES);
     this.retrogradeSystem.configure({ calibrationDelay: 12 });
     this.sentrySystem.configure([{ id: 'sentry-1', startY: 220, patrolSpeed: 48, sensitivity: 0.85 }]);
+    this.noiseSystem.configure();
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
@@ -187,7 +190,7 @@ export class Game {
       this.orrerySystem.update(dt, retro.orbitalDirection, retro.speedMultiplier);
 
       const armDir = this.input.getArmDirection();
-      this.armSystem.update(
+      const armResult = this.armSystem.update(
         dt,
         selectedLaneId,
         armDir,
@@ -196,7 +199,12 @@ export class Game {
       );
 
       const pressureDir = this.input.getPressureDirection();
-      this.pressureSystem.update(dt, selectedLaneId, pressureDir, this.autoclaveSystem);
+      const pressureResult = this.pressureSystem.update(
+        dt,
+        selectedLaneId,
+        pressureDir,
+        this.autoclaveSystem
+      );
 
       this.autoclaveSystem.syncStates(
         dt,
@@ -204,14 +212,32 @@ export class Game {
         this.pressureSystem,
         retro.blockedByLane
       );
-      this.sterilizationSystem.update(
+      const sterilizeResult = this.sterilizationSystem.update(
         dt,
         this.autoclaveSystem,
         this.armSystem,
         this.pressureSystem,
         retro.blockedByLane
       );
-      this.sentrySystem.update(dt, 0, null);
+
+      for (const interrupted of sterilizeResult.interruptedNow) {
+        this.noiseSystem.addSpike(this.noiseSystem.config.interruptSpike, {
+          x: interrupted.x,
+          y: interrupted.y,
+        });
+      }
+
+      const activeOrrery = this.orrerySystem.getById(selectedLaneId);
+      const soundOrigin = activeOrrery ? { x: activeOrrery.cx, y: activeOrrery.cy } : null;
+      const noiseState = this.noiseSystem.update(dt, {
+        isAdjustingArm: armResult.anyAdjusting,
+        isAdjustingPressure: pressureResult.anyAdjusting,
+        activeSterilizingCount: sterilizeResult.activeCount,
+        retrogradeNoiseMultiplier: retro.noiseMultiplier,
+        origin: soundOrigin,
+      });
+
+      this.sentrySystem.update(dt, noiseState.level, noiseState.origin);
     }
 
     this.input.consumeClicks();
@@ -261,7 +287,7 @@ export class Game {
         );
       }
       for (const sentry of this.sentrySystem.getAll()) {
-        this.spriteRenderer.renderSentry(ctx, sentry, 0, this.elapsedTime);
+        this.spriteRenderer.renderSentry(ctx, sentry, this.noiseSystem.level, this.elapsedTime);
       }
     }
   }
