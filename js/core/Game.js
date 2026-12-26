@@ -2,6 +2,7 @@ import { CONFIG } from '../config.js';
 import { COLORS } from '../utils/colors.js';
 import { CanvasManager } from './CanvasManager.js';
 import { GameLoop } from './GameLoop.js';
+import { GameStateManager, STATES } from './GameState.js';
 
 /**
  * Root game coordinator managing canvas, loop, state, systems, and rendering.
@@ -11,7 +12,12 @@ export class Game {
     this.canvasManager = new CanvasManager(canvas);
     this.ctx = this.canvasManager.ctx;
     this.overlayRoot = overlayRoot;
+    this.state = new GameStateManager(STATES.MENU);
     this.elapsedTime = 0;
+
+    this.state.onChange((nextState, prevState, payload) => {
+      this.handleStateChange(nextState, prevState, payload);
+    });
 
     this.loop = new GameLoop(
       (dt) => this.update(dt),
@@ -20,18 +26,24 @@ export class Game {
   }
 
   start() {
+    this.handleStateChange(this.state.current, null, null);
     this.loop.start();
   }
 
+  handleStateChange(_nextState, _prevState, _payload) {
+    // Subsystems and UI overlays hook into state transitions here.
+  }
+
   update(dt) {
-    this.elapsedTime += dt;
+    if (!this.state.is(STATES.PAUSED)) {
+      this.elapsedTime += dt;
+    }
   }
 
   render() {
     const ctx = this.ctx;
     this.canvasManager.beginFrame();
 
-    // Base midnight celestial backdrop
     const grad = ctx.createRadialGradient(
       CONFIG.LOGICAL_WIDTH * 0.5,
       CONFIG.LOGICAL_HEIGHT * 0.45,
@@ -46,7 +58,6 @@ export class Game {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CONFIG.LOGICAL_WIDTH, CONFIG.LOGICAL_HEIGHT);
 
-    // Animated brass calibration reticle verifying loop smoothness
     const cx = CONFIG.LOGICAL_WIDTH / 2;
     const cy = CONFIG.LOGICAL_HEIGHT / 2;
     ctx.save();
@@ -71,6 +82,6 @@ export class Game {
     ctx.fillText(CONFIG.GAME_TITLE, cx, cy - 8);
     ctx.fillStyle = COLORS.ivoryMuted;
     ctx.font = '16px "Segoe UI", sans-serif';
-    ctx.fillText(CONFIG.SUBTITLE, cx, cy + 26);
+    ctx.fillText(`${CONFIG.SUBTITLE} — [${this.state.current}]`, cx, cy + 26);
   }
 }
