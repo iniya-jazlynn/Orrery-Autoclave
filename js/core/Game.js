@@ -11,12 +11,14 @@ import { RetrogradeSystem, ORBIT_PHASES } from '../systems/RetrogradeSystem.js';
 import { SentrySystem } from '../systems/SentrySystem.js';
 import { NoiseSystem } from '../systems/NoiseSystem.js';
 import { CollisionSystem } from '../systems/CollisionSystem.js';
+import { AudioSystem } from '../systems/AudioSystem.js';
 import { LevelManager } from '../levels/LevelManager.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
 import { SpriteRenderer } from '../rendering/SpriteRenderer.js';
 import { HUDRenderer } from '../rendering/HUDRenderer.js';
+import { EffectsRenderer } from '../rendering/EffectsRenderer.js';
 import { MenuUI } from '../ui/Menu.js';
 import { PauseMenu } from '../ui/PauseMenu.js';
 import { TutorialGuide } from '../ui/Tutorial.js';
@@ -35,8 +37,10 @@ export class Game {
     this.levelElapsedTime = 0;
     this.totalRunTime = 0;
     this.totalTraysSterilized = 0;
-    this.muted = false;
+    this.audio = new AudioSystem();
+    this.muted = this.audio.muted;
     this.levelOutcomeHandled = false;
+    this.prevAlignedByLane = new Map();
 
     this.input = new InputManager(this.canvasManager, () => this.state.isGameplayActive());
     this.input.onAction((action) => this.handleInputAction(action));
@@ -60,6 +64,7 @@ export class Game {
     this.orreryRenderer = new OrreryRenderer();
     this.spriteRenderer = new SpriteRenderer();
     this.hudRenderer = new HUDRenderer();
+    this.effectsRenderer = new EffectsRenderer();
     this.tutorialGuide = new TutorialGuide();
     this.notifications = new NotificationManager();
     this.howToPlayReturnState = STATES.MENU;
@@ -115,14 +120,18 @@ export class Game {
     this.levelElapsedTime = 0;
     this.levelOutcomeHandled = false;
     this.interactiveZones = [];
+    this.prevAlignedByLane.clear();
     this.input.resetTransient();
     this.notifications.reset();
+    this.effectsRenderer.reset();
     this.tutorialGuide.configure(Boolean(level.enableTutorial));
     this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
     return level;
   }
 
   startNewGame() {
+    this.audio.unlock();
+    this.audio.playClick();
     this.totalRunTime = 0;
     this.totalTraysSterilized = 0;
     this.loadLevel(0);
@@ -130,11 +139,13 @@ export class Game {
   }
 
   advanceAfterLevelComplete() {
+    this.audio.playClick();
     if (this.levelManager.hasNextLevel()) {
       this.levelManager.advanceLevel();
       this.loadLevel(this.levelManager.currentIndex);
       this.state.transition(STATES.LEVEL_INTRO);
     } else {
+      this.audio.playVictory();
       this.state.transition(STATES.VICTORY, {
         totalTime: this.totalRunTime,
         totalSterilized: this.totalTraysSterilized,
@@ -144,6 +155,7 @@ export class Game {
   }
 
   openHowToPlay() {
+    this.audio.playClick();
     if (this.state.current !== STATES.HOW_TO_PLAY) {
       this.howToPlayReturnState = this.state.current;
     }
@@ -151,13 +163,14 @@ export class Game {
   }
 
   restartCurrentLevel() {
+    this.audio.playClick();
     this.loadLevel(this.levelManager.currentIndex);
     this.state.transition(STATES.PLAYING);
     this.notifications.push('Chamber reset — ready for operation.', 'info', 2.0);
   }
 
   toggleMute() {
-    this.muted = !this.muted;
+    this.muted = this.audio.toggleMute();
     return this.muted;
   }
 
@@ -172,12 +185,15 @@ export class Game {
     const canEngage = Boolean(arm && arm.isAligned && isSafe && !isBlocked);
     const res = chamber.toggleEngage(canEngage);
     if (res.changed) {
+      this.audio.playEngage(res.engaged);
       this.noiseSystem.addSpike(this.noiseSystem.config.engageSpike, {
         x: chamber.x,
         y: chamber.y,
       });
+      this.effectsRenderer.spawnSteamBurst(chamber.x, chamber.y, 7);
       this.notifications.push(res.reason, res.engaged ? 'safe' : 'info', 2.2);
     } else if (res.reason) {
+      this.audio.playWarn();
       this.notifications.push(res.reason, 'warn', 2.2);
     }
   }
@@ -364,6 +380,7 @@ export class Game {
       return;
     }
     this.levelOutcomeHandled = true;
+    this.audio.playGameOver();
     const level = this.levelManager.getCurrentLevel();
     this.state.transition(STATES.GAME_OVER, {
       reason,
@@ -378,6 +395,7 @@ export class Game {
       return;
     }
     this.levelOutcomeHandled = true;
+    this.audio.playTrayComplete();
     this.totalRunTime += this.levelElapsedTime;
     this.totalTraysSterilized += this.autoclaveSystem.getCompletedCount();
     const level = this.levelManager.getCurrentLevel();
@@ -393,6 +411,7 @@ export class Game {
   }
 
   update(dt) {
+    this.audio.update(dt);
     if (!this.state.is(STATES.PAUSED)) {
       this.elapsedTime += dt;
     }
@@ -429,14 +448,17 @@ export class Game {
 
       if (retro.phaseChanged) {
         if (retro.phase === ORBIT_PHASES.WARNING) {
+          this.audio.playRetrogradeWarning();
           this.notifications.push('Retrograde planetary reversal imminent!', 'warn', 3.0);
         } else if (retro.phase === ORBIT_PHASES.RETROGRADE) {
+          this.audio.playWarn();
           this.notifications.push(
             'RETROGRADE ACTIVE — Arms reverse drift & amplify mechanical noise!',
             'warn',
             3.2
           );
         } else if (retro.phase === ORBIT_PHASES.PROGRADE) {
+          this.audio.playClick();
           this.notifications.push('Prograde orbit restored — stable window open.', 'safe', 2.4);
         }
       }
@@ -451,6 +473,21 @@ export class Game {
         retro.orbitalDirection,
         retro.driftMultiplier
       );
+
+      // Visual & audio chime when an arm newly locks into alignment
+      for (const arm of this.armSystem.getAllArms()) {
+        const wasAligned = Boolean(this.prevAlignedByLane.get(arm.laneId));
+        if (arm.isAligned && !wasAligned) {
+          this.audio.playAlignLock();
+          const tip = arm.getTipPosition();
+          this.effectsRenderer.spawnAlignmentPulse(tip.x, tip.y);
+        }
+        this.prevAlignedByLane.set(arm.laneId, arm.isAligned);
+      }
+
+      if (armResult.anyAdjusting) {
+        this.audio.playGearTick(retro.phase === ORBIT_PHASES.RETROGRADE);
+      }
 
       const planetCollisions = this.collisionSystem.detectPlanetaryArmCollisions(
         this.orrerySystem,
@@ -494,14 +531,19 @@ export class Game {
       );
 
       for (const completed of sterilizeResult.completedNow) {
+        this.audio.playTrayComplete();
+        this.effectsRenderer.spawnSteamBurst(completed.x, completed.y, 16, '#46c49e');
+        this.effectsRenderer.spawnAlignmentPulse(completed.x, completed.y);
         this.notifications.push(`${completed.tray.id} STERILIZED AND SEALED!`, 'safe', 3.0);
       }
 
       for (const interrupted of sterilizeResult.interruptedNow) {
+        this.audio.playWarn();
         this.noiseSystem.addSpike(this.noiseSystem.config.interruptSpike, {
           x: interrupted.x,
           y: interrupted.y,
         });
+        this.effectsRenderer.spawnSteamBurst(interrupted.x, interrupted.y, 8, '#e9a23b');
         this.notifications.push(
           `${interrupted.label} interrupted: ${interrupted.statusReason}`,
           'warn',
@@ -524,6 +566,15 @@ export class Game {
         retrogradeNoiseMultiplier: retro.noiseMultiplier,
         origin: soundOrigin,
       });
+
+      for (const wave of this.noiseSystem.consumeWaves()) {
+        this.effectsRenderer.spawnSoundWave(wave.x, wave.y, wave.strength);
+      }
+
+      const sterilizingChambers = this.autoclaveSystem
+        .getAll()
+        .filter((c) => c.state === 'STERILIZING');
+      this.effectsRenderer.update(dt, sterilizingChambers);
 
       this.collisionSystem.evaluateSentryProximity(
         this.sentrySystem.getAll(),
@@ -590,6 +641,7 @@ export class Game {
       for (const sentry of this.sentrySystem.getAll()) {
         this.spriteRenderer.renderSentry(ctx, sentry, this.noiseSystem.level, this.elapsedTime);
       }
+      this.effectsRenderer.render(ctx);
 
       const hudModel = this.buildHUDModel();
       if (this.interactiveZones.length === 0) {
