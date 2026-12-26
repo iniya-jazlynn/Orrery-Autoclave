@@ -1,6 +1,7 @@
 import { CanvasManager } from './CanvasManager.js';
 import { GameLoop } from './GameLoop.js';
 import { GameStateManager, STATES } from './GameState.js';
+import { InputManager } from '../systems/InputManager.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { MenuUI } from '../ui/Menu.js';
@@ -16,6 +17,9 @@ export class Game {
     this.state = new GameStateManager(STATES.MENU);
     this.elapsedTime = 0;
     this.muted = false;
+
+    this.input = new InputManager(this.canvasManager, () => this.state.isGameplayActive());
+    this.input.onAction((action) => this.handleInputAction(action));
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
@@ -49,6 +53,21 @@ export class Game {
     return this.muted;
   }
 
+  handleInputAction(action) {
+    if (action === 'toggle_mute') {
+      this.toggleMute();
+      if (this.state.is(STATES.MENU)) {
+        this.menuUI.renderMainMenu({ muted: this.muted });
+      }
+      return;
+    }
+
+    if (action === 'pause' && this.state.canPause()) {
+      const next = this.state.is(STATES.PLAYING) ? STATES.PAUSED : STATES.PLAYING;
+      this.state.transition(next);
+    }
+  }
+
   handleStateChange(nextState, _prevState, _payload) {
     if (nextState === STATES.MENU) {
       this.menuUI.renderMainMenu({ muted: this.muted });
@@ -61,6 +80,8 @@ export class Game {
     if (!this.state.is(STATES.PAUSED)) {
       this.elapsedTime += dt;
     }
+    this.input.consumeClicks();
+    this.input.endFrame();
   }
 
   render() {
