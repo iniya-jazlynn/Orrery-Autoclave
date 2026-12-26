@@ -1,0 +1,54 @@
+/* Menu and overlay button styling */
+.overlay-card {
+  pointer-events: auto;
+  width: min(88%, 620px);
+  padding: 28px 34px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(20, 29, 48, 0.94) 0%, rgba(11, 16, 27, 0.96) 100%);
+  border: 1.5px solid rgba(227, 193, 115, 0.55);
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72), inset 0 0 24px rgba(197, 155, 71, 0.08);
+  color: var(--ivory);
+}
+
+.brass-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 22px;
+  border-radius: 6px;
+  border: 1.5px solid var(--brass-mid);
+  background: linear-gradient(180deg, #3c2f19 0%, #241b0f 100%);
+  color: var(--ivory);
+  font-family: var(--font-ui);
+  font-size: 0.96rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: transform 120ms ease, background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.brass-btn:hover {
+  background: linear-gradient(180deg, #524021 0%, #312412 100%);
+  border-color: var(--brass-bright);
+  box-shadow: 0 0 14px rgba(227, 193, 115, 0.25);
+}
+
+.brass-btn:active {
+  transform: translateY(1px);
+}
+
+.brass-btn:focus-visible {
+  outline: 2px solid var(--cyan-celestial);
+  outline-offset: 2px;
+}
+
+.brass-btn--primary {
+  background: linear-gradient(180deg, #b88b3a 0%, #7d5b21 100%);
+  border-color: var(--brass-bright);
+  color: #120d06;
+}
+
+.brass-btn--primary:hover {
+  background: linear-gradient(180deg, #d5a64d 0%, #987028 100%);
+}

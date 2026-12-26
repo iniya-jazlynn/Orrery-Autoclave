@@ -1,0 +1,23 @@
+@media (max-width: 960px) {
+  .game-shell {
+    padding: 4px;
+  }
+
+  .canvas-stage {
+    border-radius: 6px;
+  }
+
+  .overlay-card {
+    padding: 20px 22px;
+  }
+}
+
+@media (max-height: 620px) {
+  .game-shell {
+    padding: 4px;
+  }
+
+  .overlay-card {
+    padding: 16px 20px;
+  }
+}

@@ -1,0 +1,61 @@
+:root {
+  /* Core Steampunk-Celestial Palette */
+  --bg-void: #0b101b;
+  --bg-navy: #121a2c;
+  --bg-panel: #182236;
+  --bg-charcoal: #1b1f27;
+
+  --brass-bright: #e3c173;
+  --brass-mid: #c59b47;
+  --brass-dark: #7d5d24;
+  --bronze-deep: #4c3818;
+  --copper: #b86f42;
+
+  --ivory: #f4ecd8;
+  --ivory-muted: #c7bda6;
+  --teal-muted: #3d8f8b;
+  --teal-safe: #46c49e;
+  --amber-warn: #e9a23b;
+  --crimson-danger: #d94c4c;
+  --cyan-celestial: #6fd3e8;
+
+  --font-display: "Georgia", "Times New Roman", serif;
+  --font-ui: "Segoe UI", "Trebuchet MS", system-ui, -apple-system, sans-serif;
+  --font-mono: "Consolas", "Courier New", monospace;
+
+  --border-brass: 1px solid rgba(197, 155, 71, 0.45);
+  --shadow-deep: 0 18px 48px rgba(4, 7, 14, 0.78);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #162138 0%, #0b101b 70%, #060910 100%);
+  color: var(--ivory);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.noscript-banner {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  background: var(--bg-void);
+  color: var(--brass-bright);
+  font-size: 1.125rem;
+  text-align: center;
+}
