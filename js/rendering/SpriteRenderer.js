@@ -1,6 +1,8 @@
+import { CONFIG } from '../config.js';
 import { COLORS, withAlpha } from '../utils/colors.js';
 import { AUTOCLAVE_STATES } from '../entities/Autoclave.js';
 import { PRESSURE_ZONES } from '../systems/PressureSystem.js';
+import { SENTRY_STATES } from '../entities/Sentry.js';
 import { degToRad } from '../utils/math.js';
 import { drawRoundedRect } from '../utils/helpers.js';
 
@@ -330,6 +332,171 @@ export class SpriteRenderer {
     if (pressureLane.breachProgress > 1) {
       ctx.fillStyle = COLORS.danger;
       ctx.fillRect(gx + 4, gy - 8, (gw - 8) * (pressureLane.breachProgress / 100), 5);
+    }
+
+    ctx.restore();
+  }
+
+  renderCentralWalkway(ctx, elapsedTime) {
+    const { X, Y, WIDTH, HEIGHT, CENTER_X } = CONFIG.WALKWAY;
+
+    ctx.save();
+
+    // Recessed slate bridge floor
+    const floorGrad = ctx.createLinearGradient(X, Y, X + WIDTH, Y);
+    floorGrad.addColorStop(0, '#1a2232');
+    floorGrad.addColorStop(0.5, '#252f42');
+    floorGrad.addColorStop(1, '#1a2232');
+    drawRoundedRect(ctx, X, Y, WIDTH, HEIGHT, 8);
+    ctx.fillStyle = floorGrad;
+    ctx.fill();
+
+    // Brass guardrails on left and right edges
+    ctx.strokeStyle = COLORS.brassMid;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Grated metallic walkway cross-slats
+    ctx.strokeStyle = withAlpha(COLORS.ivoryMuted, 0.14);
+    ctx.lineWidth = 1.2;
+    for (let py = Y + 22; py < Y + HEIGHT - 12; py += 20) {
+      ctx.beginPath();
+      ctx.moveTo(X + 10, py);
+      ctx.lineTo(X + WIDTH - 10, py);
+      ctx.stroke();
+    }
+
+    // Center acoustic strip with subtle amber guide rivets
+    ctx.strokeStyle = withAlpha(COLORS.brassBright, 0.25);
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath();
+    ctx.moveTo(CENTER_X, Y + 18);
+    ctx.lineTo(CENTER_X, Y + HEIGHT - 18);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Top & bottom walkway cap plates
+    for (const capY of [Y + 6, Y + HEIGHT - 20]) {
+      ctx.fillStyle = COLORS.bronzeDeep;
+      ctx.fillRect(X + 8, capY, WIDTH - 16, 14);
+      ctx.strokeStyle = COLORS.brassDark;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(X + 8, capY, WIDTH - 16, 14);
+    }
+
+    // Subtle walkway title plaque
+    const glow = 0.55 + 0.15 * Math.sin(elapsedTime * 2);
+    ctx.fillStyle = withAlpha(COLORS.brassBright, glow);
+    ctx.font = 'bold 10px Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('CENTRAL', CENTER_X, Y + 16);
+    ctx.fillText('WALKWAY', CENTER_X, Y + HEIGHT - 10);
+
+    ctx.restore();
+  }
+
+  renderSentry(ctx, sentry, noiseLevel, elapsedTime) {
+    const { x, y, state, awareness, lookAngle, stridePhase } = sentry;
+
+    let stateColor = COLORS.brassBright;
+    if (state === SENTRY_STATES.SUSPICIOUS) stateColor = COLORS.warn;
+    else if (state === SENTRY_STATES.ALERT || state === SENTRY_STATES.TRIGGERED) {
+      stateColor = COLORS.danger;
+    }
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Acoustic listening aura ring (expands with noise and awareness)
+    const sensorRadius = 46 + (noiseLevel * 0.85) + (awareness * 0.4);
+    const ringAlpha = state === SENTRY_STATES.PATROLLING
+      ? 0.1 + (noiseLevel / 100) * 0.16
+      : 0.22 + 0.12 * Math.sin(elapsedTime * 8);
+    ctx.strokeStyle = withAlpha(stateColor, ringAlpha + 0.12);
+    ctx.fillStyle = withAlpha(stateColor, ringAlpha * 0.45);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, sensorRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Directional acoustic cone
+    ctx.save();
+    ctx.rotate(lookAngle);
+    const coneLen = state === SENTRY_STATES.PATROLLING ? 52 : 76;
+    const coneGrad = ctx.createRadialGradient(0, 0, 8, 0, 0, coneLen);
+    coneGrad.addColorStop(0, withAlpha(stateColor, 0.34));
+    coneGrad.addColorStop(1, withAlpha(stateColor, 0));
+    ctx.fillStyle = coneGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, coneLen, -0.42, 0.42);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Articulated clockwork feet oscillation
+    const footOffset = Math.sin(stridePhase) * 4;
+    ctx.fillStyle = COLORS.bronzeDeep;
+    ctx.strokeStyle = COLORS.brassDark;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(-10, footOffset, 5, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(10, -footOffset, 5, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Automaton brass carapace body
+    const bodyGrad = ctx.createRadialGradient(-5, -5, 2, 0, 0, 19);
+    bodyGrad.addColorStop(0, COLORS.brassBright);
+    bodyGrad.addColorStop(0.55, COLORS.copper);
+    bodyGrad.addColorStop(1, COLORS.bronzeDeep);
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = stateColor;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Acoustic brass ear-horns on sides
+    ctx.save();
+    ctx.rotate(lookAngle);
+    ctx.fillStyle = COLORS.brassBright;
+    ctx.beginPath();
+    ctx.moveTo(10, -10);
+    ctx.lineTo(19, -15);
+    ctx.lineTo(19, -6);
+    ctx.closePath();
+    ctx.moveTo(10, 10);
+    ctx.lineTo(19, 15);
+    ctx.lineTo(19, 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing ocular visor lens
+    ctx.fillStyle = state === SENTRY_STATES.PATROLLING ? COLORS.celestial : stateColor;
+    ctx.beginPath();
+    ctx.arc(8, 0, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Awareness progress arc around chassis
+    if (awareness > 2) {
+      ctx.strokeStyle = stateColor;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 23, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * awareness) / 100);
+      ctx.stroke();
+    }
+
+    // Status symbol above sentry
+    if (state !== SENTRY_STATES.PATROLLING) {
+      const symbol = state === SENTRY_STATES.SUSPICIOUS ? '?' : '!';
+      ctx.fillStyle = stateColor;
+      ctx.font = 'bold 16px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(symbol, 0, -28);
     }
 
     ctx.restore();

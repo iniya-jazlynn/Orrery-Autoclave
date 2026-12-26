@@ -8,6 +8,7 @@ import { AutoclaveSystem } from '../systems/AutoclaveSystem.js';
 import { PressureSystem } from '../systems/PressureSystem.js';
 import { SterilizationSystem } from '../systems/SterilizationSystem.js';
 import { RetrogradeSystem } from '../systems/RetrogradeSystem.js';
+import { SentrySystem } from '../systems/SentrySystem.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
@@ -88,6 +89,7 @@ export class Game {
     this.pressureSystem = new PressureSystem();
     this.sterilizationSystem = new SterilizationSystem();
     this.retrogradeSystem = new RetrogradeSystem();
+    this.sentrySystem = new SentrySystem();
     this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
 
     this.orrerySystem.configure(DEFAULT_LANES);
@@ -96,6 +98,7 @@ export class Game {
     this.pressureSystem.configure(DEFAULT_LANES);
     this.sterilizationSystem.configure(DEFAULT_LANES);
     this.retrogradeSystem.configure({ calibrationDelay: 12 });
+    this.sentrySystem.configure([{ id: 'sentry-1', startY: 220, patrolSpeed: 48, sensitivity: 0.85 }]);
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
@@ -208,6 +211,7 @@ export class Game {
         this.pressureSystem,
         retro.blockedByLane
       );
+      this.sentrySystem.update(dt, 0, null);
     }
 
     this.input.consumeClicks();
@@ -224,6 +228,7 @@ export class Game {
       this.menuRenderer.render(ctx, this.elapsedTime);
     } else {
       const selectedLaneId = this.autoclaveSystem.getSelectedLaneId();
+      this.spriteRenderer.renderCentralWalkway(ctx, this.elapsedTime);
       this.orreryRenderer.render(
         ctx,
         this.orrerySystem.orreries,
@@ -254,6 +259,9 @@ export class Game {
           chamber.laneId === selectedLaneId,
           this.elapsedTime
         );
+      }
+      for (const sentry of this.sentrySystem.getAll()) {
+        this.spriteRenderer.renderSentry(ctx, sentry, 0, this.elapsedTime);
       }
     }
   }
