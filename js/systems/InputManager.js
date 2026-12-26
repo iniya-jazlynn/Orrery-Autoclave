@@ -77,7 +77,7 @@ export class InputManager {
       this.pressedQueue.add(code);
 
       if (code === 'KeyP' || code === 'Escape') {
-        this._emitAction('pause');
+        this._emitAction(code === 'Escape' ? 'escape' : 'pause');
       } else if (code === 'KeyR' && !event.repeat) {
         this._emitAction('restart');
       } else if ((code === 'Tab' || code === 'KeyQ') && isPlaying) {
@@ -89,7 +89,11 @@ export class InputManager {
       } else if (code === 'KeyM') {
         this._emitAction('toggle_mute');
       } else if (code === 'Enter') {
-        this._emitAction('confirm');
+        // Avoid double-activating focused HTML overlay buttons when pressing Enter
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== 'BUTTON') {
+          this._emitAction('confirm');
+        }
       }
     }
   }

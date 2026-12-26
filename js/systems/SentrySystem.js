@@ -75,10 +75,10 @@ export class SentrySystem {
         }
       }
 
-      const audibleThreshold = 26;
+      const audibleThreshold = 34;
       if (noiseLevel > audibleThreshold) {
         const excess = (noiseLevel - audibleThreshold) / (100 - audibleThreshold);
-        const gain = (16 + excess * 42) * sentry.sensitivity * proximityFactor * dt;
+        const gain = (14 + excess * 42) * sentry.sensitivity * proximityFactor * dt;
         sentry.awareness = clamp(sentry.awareness + gain, 0, 100);
 
         if (soundOrigin && sentry.awareness >= this.thresholds.suspicious) {
@@ -86,7 +86,7 @@ export class SentrySystem {
         }
       } else {
         // Recover awareness smoothly when operator pauses noisy adjustments
-        const decay = (noiseLevel < 10 ? 15 : 9) * dt;
+        const decay = (noiseLevel < 16 ? 16 : 11) * dt;
         sentry.awareness = clamp(sentry.awareness - decay, 0, 100);
       }
 

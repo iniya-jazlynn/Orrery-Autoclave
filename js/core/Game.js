@@ -255,6 +255,19 @@ export class Game {
       return;
     }
 
+    if (action === 'escape') {
+      if (this.state.is(STATES.HOW_TO_PLAY)) {
+        this.audio.playClick();
+        this.state.transition(this.howToPlayReturnState);
+        return;
+      }
+      if (this.state.canPause()) {
+        const next = this.state.is(STATES.PLAYING) ? STATES.PAUSED : STATES.PLAYING;
+        this.state.transition(next);
+      }
+      return;
+    }
+
     if (action === 'pause' && this.state.canPause()) {
       const next = this.state.is(STATES.PLAYING) ? STATES.PAUSED : STATES.PLAYING;
       this.state.transition(next);
@@ -362,7 +375,7 @@ export class Game {
     });
   }
 
-  handleStateChange(nextState, _prevState, _payload) {
+  handleStateChange(nextState, _prevState, payload) {
     if (nextState === STATES.MENU) {
       this.input.resetTransient();
       this.menuUI.renderMainMenu({ muted: this.muted });
@@ -395,7 +408,7 @@ export class Game {
   }
 
   triggerGameOver(reason, tip) {
-    if (this.levelOutcomeHandled) {
+    if (this.levelOutcomeHandled || !this.state.isGameplayActive()) {
       return;
     }
     this.levelOutcomeHandled = true;
@@ -410,7 +423,7 @@ export class Game {
   }
 
   triggerLevelComplete() {
-    if (this.levelOutcomeHandled) {
+    if (this.levelOutcomeHandled || !this.state.isGameplayActive()) {
       return;
     }
     this.levelOutcomeHandled = true;

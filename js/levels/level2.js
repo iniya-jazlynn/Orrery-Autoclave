@@ -101,7 +101,7 @@ export const LEVEL_2 = {
       patrolSpeed: 58,
       initialDirection: 1,
       hearingRadius: 345,
-      sensitivity: 0.92,
+      sensitivity: 0.82,
     },
     {
       id: 'sentry-south',
@@ -111,7 +111,7 @@ export const LEVEL_2 = {
       patrolSpeed: 62,
       initialDirection: -1,
       hearingRadius: 345,
-      sensitivity: 0.92,
+      sensitivity: 0.82,
     },
   ],
   sentryThresholds: {
@@ -120,10 +120,10 @@ export const LEVEL_2 = {
     triggered: 100,
   },
   noise: {
-    armNoiseRate: 24,
-    pressureNoiseRate: 22,
+    armNoiseRate: 23,
+    pressureNoiseRate: 21,
     sterilizeHumLevel: 12,
-    decayRate: 21,
+    decayRate: 25,
     interruptSpike: 14,
     engageSpike: 8,
   },
