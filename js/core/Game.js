@@ -4,6 +4,7 @@ import { GameStateManager, STATES } from './GameState.js';
 import { InputManager } from '../systems/InputManager.js';
 import { OrrerySystem } from '../systems/OrrerySystem.js';
 import { ArmSystem } from '../systems/ArmSystem.js';
+import { AutoclaveSystem } from '../systems/AutoclaveSystem.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
@@ -14,6 +15,9 @@ const DEFAULT_LANES = [
   {
     id: 'lane-a',
     label: 'LANE A — WEST ORRERY',
+    chamberLabel: 'CHAMBER A',
+    trayId: 'TRAY A-01',
+    trayName: 'Primary Specimen Tray',
     cx: 315,
     cy: 342,
     outerRadius: 172,
@@ -32,6 +36,9 @@ const DEFAULT_LANES = [
   {
     id: 'lane-b',
     label: 'LANE B — EAST ORRERY',
+    chamberLabel: 'CHAMBER B',
+    trayId: 'TRAY B-02',
+    trayName: 'Auxiliary Specimen Tray',
     cx: 965,
     cy: 342,
     outerRadius: 172,
@@ -60,15 +67,16 @@ export class Game {
     this.state = new GameStateManager(STATES.MENU);
     this.elapsedTime = 0;
     this.muted = false;
-    this.selectedLaneId = 'lane-a';
 
     this.input = new InputManager(this.canvasManager, () => this.state.isGameplayActive());
     this.input.onAction((action) => this.handleInputAction(action));
 
     this.orrerySystem = new OrrerySystem();
     this.armSystem = new ArmSystem();
+    this.autoclaveSystem = new AutoclaveSystem();
     this.orrerySystem.configure(DEFAULT_LANES);
     this.armSystem.configure(DEFAULT_LANES);
+    this.autoclaveSystem.configure(DEFAULT_LANES);
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
@@ -116,6 +124,22 @@ export class Game {
     if (action === 'pause' && this.state.canPause()) {
       const next = this.state.is(STATES.PLAYING) ? STATES.PAUSED : STATES.PLAYING;
       this.state.transition(next);
+      return;
+    }
+
+    if (!this.state.isGameplayActive()) {
+      return;
+    }
+
+    if (action === 'switch_target') {
+      this.autoclaveSystem.cycleSelection();
+    } else if (action === 'activate') {
+      const chamber = this.autoclaveSystem.getSelected();
+      if (chamber) {
+        const arm = this.armSystem.getArm(chamber.laneId);
+        const canEngage = Boolean(arm && arm.isAligned);
+        chamber.toggleEngage(canEngage);
+      }
     }
   }
 
@@ -133,9 +157,11 @@ export class Game {
     }
 
     if (this.state.isGameplayActive()) {
+      const selectedLaneId = this.autoclaveSystem.getSelectedLaneId();
       this.orrerySystem.update(dt, 1, 1);
       const armDir = this.input.getArmDirection();
-      this.armSystem.update(dt, this.selectedLaneId, armDir, 1, 1);
+      this.armSystem.update(dt, selectedLaneId, armDir, 1, 1);
+      this.autoclaveSystem.syncStates(dt, this.armSystem);
     }
 
     this.input.consumeClicks();
@@ -151,17 +177,26 @@ export class Game {
     if (this.state.is(STATES.MENU) || this.state.is(STATES.HOW_TO_PLAY)) {
       this.menuRenderer.render(ctx, this.elapsedTime);
     } else {
+      const selectedLaneId = this.autoclaveSystem.getSelectedLaneId();
       this.orreryRenderer.render(
         ctx,
         this.orrerySystem.orreries,
-        this.selectedLaneId,
+        selectedLaneId,
         this.elapsedTime
       );
       for (const arm of this.armSystem.getAllArms()) {
         this.spriteRenderer.renderEpicycleArm(
           ctx,
           arm,
-          arm.laneId === this.selectedLaneId,
+          arm.laneId === selectedLaneId,
+          this.elapsedTime
+        );
+      }
+      for (const chamber of this.autoclaveSystem.getAll()) {
+        this.spriteRenderer.renderAutoclave(
+          ctx,
+          chamber,
+          chamber.laneId === selectedLaneId,
           this.elapsedTime
         );
       }

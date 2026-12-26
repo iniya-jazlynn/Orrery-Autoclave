@@ -1,5 +1,7 @@
 import { COLORS, withAlpha } from '../utils/colors.js';
+import { AUTOCLAVE_STATES } from '../entities/Autoclave.js';
 import { degToRad } from '../utils/math.js';
+import { drawRoundedRect } from '../utils/helpers.js';
 
 /**
  * Custom programmatic Canvas 2D sprite renderer for epicycle arms,
@@ -47,8 +49,7 @@ export class SpriteRenderer {
 
     // Shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-    ctx.beginPath();
-    ctx.roundRect(-8, -6, armLength + 8, 16, 6);
+    drawRoundedRect(ctx, -8, -6, armLength + 8, 16, 6);
     ctx.fill();
 
     // Main brass strut
@@ -102,14 +103,119 @@ export class SpriteRenderer {
     ctx.restore();
 
     // Coupling nozzle at tip
-    const pulse = isAligned ? 0.8 + 0.2 * Math.sin(elapsedTime * 7) : 1;
-    ctx.fillStyle = isAligned ? COLORS.safe : COLORS.amberWarn || COLORS.warn;
+    const pulse = isAligned ? 0.85 + 0.15 * Math.sin(elapsedTime * 7) : 1;
+    ctx.fillStyle = isAligned ? COLORS.safe : COLORS.warn;
     ctx.beginPath();
     ctx.arc(armLength - 2, 0, 7 * pulse, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = COLORS.ivory;
     ctx.lineWidth = 1.4;
     ctx.stroke();
+
+    ctx.restore();
+  }
+
+  renderAutoclave(ctx, autoclave, isSelected, elapsedTime) {
+    const { x, y, state, tray } = autoclave;
+    const progressRatio = tray.progress / 100;
+
+    let accent = COLORS.brassMid;
+    if (state === AUTOCLAVE_STATES.READY) accent = COLORS.safe;
+    else if (state === AUTOCLAVE_STATES.STERILIZING) accent = COLORS.celestial;
+    else if (state === AUTOCLAVE_STATES.COMPLETED) accent = COLORS.safe;
+    else if (state === AUTOCLAVE_STATES.INTERRUPTED) accent = COLORS.warn;
+    else if (state === AUTOCLAVE_STATES.FAILED) accent = COLORS.danger;
+    else if (state === AUTOCLAVE_STATES.PRESSURIZING) accent = COLORS.warn;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Outer glow when ready, sterilizing, or completed
+    if (
+      state === AUTOCLAVE_STATES.READY ||
+      state === AUTOCLAVE_STATES.STERILIZING ||
+      state === AUTOCLAVE_STATES.COMPLETED
+    ) {
+      const pulse = 0.25 + 0.12 * Math.sin(elapsedTime * 5);
+      const glow = ctx.createRadialGradient(0, 0, 16, 0, 0, 44);
+      glow.addColorStop(0, withAlpha(accent, pulse));
+      glow.addColorStop(1, withAlpha(accent, 0));
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Brass autoclave casing
+    const casingGrad = ctx.createLinearGradient(-26, -26, 26, 26);
+    casingGrad.addColorStop(0, isSelected ? COLORS.brassBright : COLORS.brassMid);
+    casingGrad.addColorStop(0.55, COLORS.bronzeDeep);
+    casingGrad.addColorStop(1, COLORS.brassDark);
+    ctx.fillStyle = casingGrad;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = isSelected ? 3 : 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner recessed autoclave viewport
+    ctx.fillStyle = '#0d1524';
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sealed tray graphic inside viewport
+    ctx.save();
+    drawRoundedRect(ctx, -12, -8, 24, 16, 3);
+    ctx.fillStyle = tray.sterilized
+      ? withAlpha(COLORS.safe, 0.35)
+      : state === AUTOCLAVE_STATES.STERILIZING
+        ? withAlpha(COLORS.celestial, 0.3)
+        : withAlpha(COLORS.ivoryMuted, 0.18);
+    ctx.fill();
+    ctx.strokeStyle = tray.sterilized ? COLORS.safe : COLORS.brassBright;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Sealed specimen canisters inside tray
+    for (const ox of [-6, 0, 6]) {
+      ctx.fillStyle = tray.sterilized ? COLORS.safe : COLORS.ivory;
+      ctx.fillRect(ox - 1.5, -4, 3, 8);
+    }
+    ctx.restore();
+
+    // Radial sterilization progress arc around viewport
+    if (progressRatio > 0) {
+      ctx.strokeStyle = tray.sterilized ? COLORS.safe : COLORS.celestial;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 25, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progressRatio);
+      ctx.stroke();
+    }
+
+    // Status pill badge above chamber
+    const badgeText = tray.sterilized
+      ? `${tray.id} ✓`
+      : `${tray.id} ${Math.round(tray.progress)}%`;
+    ctx.font = 'bold 11px Consolas, monospace';
+    const textW = ctx.measureText(badgeText).width + 14;
+    drawRoundedRect(ctx, -textW / 2, -52, textW, 18, 4);
+    ctx.fillStyle = 'rgba(10, 15, 25, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = tray.sterilized ? COLORS.safe : COLORS.ivory;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(badgeText, 0, -43);
+
+    // State tag below chamber
+    ctx.font = 'bold 10px Consolas, monospace';
+    ctx.fillStyle = accent;
+    ctx.fillText(state, 0, 40);
 
     ctx.restore();
   }
