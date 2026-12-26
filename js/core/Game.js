@@ -6,6 +6,7 @@ import { OrrerySystem } from '../systems/OrrerySystem.js';
 import { ArmSystem } from '../systems/ArmSystem.js';
 import { AutoclaveSystem } from '../systems/AutoclaveSystem.js';
 import { PressureSystem } from '../systems/PressureSystem.js';
+import { SterilizationSystem } from '../systems/SterilizationSystem.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
@@ -84,11 +85,13 @@ export class Game {
     this.armSystem = new ArmSystem();
     this.autoclaveSystem = new AutoclaveSystem();
     this.pressureSystem = new PressureSystem();
+    this.sterilizationSystem = new SterilizationSystem();
 
     this.orrerySystem.configure(DEFAULT_LANES);
     this.armSystem.configure(DEFAULT_LANES);
     this.autoclaveSystem.configure(DEFAULT_LANES);
     this.pressureSystem.configure(DEFAULT_LANES);
+    this.sterilizationSystem.configure(DEFAULT_LANES);
 
     this.backgroundRenderer = new BackgroundRenderer();
     this.menuRenderer = new MenuRenderer();
@@ -180,6 +183,12 @@ export class Game {
       this.pressureSystem.update(dt, selectedLaneId, pressureDir, this.autoclaveSystem);
 
       this.autoclaveSystem.syncStates(dt, this.armSystem, this.pressureSystem);
+      this.sterilizationSystem.update(
+        dt,
+        this.autoclaveSystem,
+        this.armSystem,
+        this.pressureSystem
+      );
     }
 
     this.input.consumeClicks();
