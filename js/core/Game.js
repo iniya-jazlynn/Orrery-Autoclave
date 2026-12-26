@@ -34,6 +34,7 @@ export class Game {
     this.elapsedTime = 0;
     this.levelElapsedTime = 0;
     this.totalRunTime = 0;
+    this.totalTraysSterilized = 0;
     this.muted = false;
     this.levelOutcomeHandled = false;
 
@@ -68,6 +69,8 @@ export class Game {
       onHowToPlay: () => this.openHowToPlay(),
       onCloseHowToPlay: () => this.state.transition(this.howToPlayReturnState),
       onBeginLevel: () => this.state.transition(STATES.PLAYING),
+      onContinueAfterLevel: () => this.advanceAfterLevelComplete(),
+      onRestartLevel: () => this.restartCurrentLevel(),
       onReturnToMenu: () => this.state.transition(STATES.MENU),
       onToggleMute: () => this.toggleMute(),
     });
@@ -121,8 +124,23 @@ export class Game {
 
   startNewGame() {
     this.totalRunTime = 0;
+    this.totalTraysSterilized = 0;
     this.loadLevel(0);
     this.state.transition(STATES.LEVEL_INTRO);
+  }
+
+  advanceAfterLevelComplete() {
+    if (this.levelManager.hasNextLevel()) {
+      this.levelManager.advanceLevel();
+      this.loadLevel(this.levelManager.currentIndex);
+      this.state.transition(STATES.LEVEL_INTRO);
+    } else {
+      this.state.transition(STATES.VICTORY, {
+        totalTime: this.totalRunTime,
+        totalSterilized: this.totalTraysSterilized,
+        finalSentryState: this.sentrySystem.getHighestState(),
+      });
+    }
   }
 
   openHowToPlay() {
@@ -218,6 +236,10 @@ export class Game {
     if (action === 'confirm') {
       if (this.state.is(STATES.LEVEL_INTRO)) {
         this.state.transition(STATES.PLAYING);
+      } else if (this.state.is(STATES.LEVEL_COMPLETE)) {
+        this.advanceAfterLevelComplete();
+      } else if (this.state.is(STATES.GAME_OVER)) {
+        this.restartCurrentLevel();
       }
       return;
     }
@@ -323,6 +345,15 @@ export class Game {
     } else if (nextState === STATES.PAUSED) {
       this.input.resetTransient();
       this._renderPauseOverlay();
+    } else if (nextState === STATES.LEVEL_COMPLETE) {
+      this.input.resetTransient();
+      this.menuUI.renderLevelComplete(payload);
+    } else if (nextState === STATES.GAME_OVER) {
+      this.input.resetTransient();
+      this.menuUI.renderGameOver(payload);
+    } else if (nextState === STATES.VICTORY) {
+      this.input.resetTransient();
+      this.menuUI.renderVictory(payload);
     } else if (nextState === STATES.PLAYING) {
       this.menuUI.clear();
     }
@@ -333,7 +364,13 @@ export class Game {
       return;
     }
     this.levelOutcomeHandled = true;
-    this.state.transition(STATES.GAME_OVER, { reason, tip });
+    const level = this.levelManager.getCurrentLevel();
+    this.state.transition(STATES.GAME_OVER, {
+      reason,
+      tip,
+      levelNumber: level.number,
+      levelTitle: level.title,
+    });
   }
 
   triggerLevelComplete() {
@@ -342,12 +379,16 @@ export class Game {
     }
     this.levelOutcomeHandled = true;
     this.totalRunTime += this.levelElapsedTime;
+    this.totalTraysSterilized += this.autoclaveSystem.getCompletedCount();
     const level = this.levelManager.getCurrentLevel();
     this.state.transition(STATES.LEVEL_COMPLETE, {
       levelNumber: level.number,
       levelTitle: level.title,
       levelTime: this.levelElapsedTime,
+      completedTargets: this.autoclaveSystem.getCompletedCount(),
+      totalTargets: this.autoclaveSystem.getTotalCount(),
       hasNextLevel: this.levelManager.hasNextLevel(),
+      sentryState: this.sentrySystem.getHighestState(),
     });
   }
 
