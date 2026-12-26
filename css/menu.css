@@ -1,4 +1,15 @@
 /* Menu and overlay button styling */
+.overlay-backdrop {
+  pointer-events: auto;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 10, 18, 0.68);
+  backdrop-filter: blur(2px);
+}
+
 .overlay-card {
   pointer-events: auto;
   width: min(88%, 660px);

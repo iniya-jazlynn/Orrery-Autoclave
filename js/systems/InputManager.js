@@ -172,6 +172,14 @@ export class InputManager {
     return clicks;
   }
 
+  resetTransient() {
+    this.heldCodes.clear();
+    this.pressedQueue.clear();
+    this.pendingClicks.length = 0;
+    this.pointer.isDown = false;
+    this.heldControlAction = null;
+  }
+
   endFrame() {
     this.pressedQueue.clear();
   }

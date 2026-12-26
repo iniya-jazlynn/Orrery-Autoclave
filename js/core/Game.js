@@ -18,6 +18,7 @@ import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
 import { SpriteRenderer } from '../rendering/SpriteRenderer.js';
 import { HUDRenderer } from '../rendering/HUDRenderer.js';
 import { MenuUI } from '../ui/Menu.js';
+import { PauseMenu } from '../ui/PauseMenu.js';
 import { TutorialGuide } from '../ui/Tutorial.js';
 import { NotificationManager } from '../ui/Notifications.js';
 
@@ -71,6 +72,14 @@ export class Game {
       onToggleMute: () => this.toggleMute(),
     });
 
+    this.pauseMenu = new PauseMenu(overlayRoot, {
+      onResume: () => this.state.transition(STATES.PLAYING),
+      onRestart: () => this.restartCurrentLevel(),
+      onHowToPlay: () => this.openHowToPlay(),
+      onToggleMute: () => this.toggleMute(),
+      onMainMenu: () => this.state.transition(STATES.MENU),
+    });
+
     this.loadLevel(0);
 
     this.state.onChange((nextState, prevState, payload) => {
@@ -103,6 +112,7 @@ export class Game {
     this.levelElapsedTime = 0;
     this.levelOutcomeHandled = false;
     this.interactiveZones = [];
+    this.input.resetTransient();
     this.notifications.reset();
     this.tutorialGuide.configure(Boolean(level.enableTutorial));
     this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
@@ -125,6 +135,7 @@ export class Game {
   restartCurrentLevel() {
     this.loadLevel(this.levelManager.currentIndex);
     this.state.transition(STATES.PLAYING);
+    this.notifications.push('Chamber reset — ready for operation.', 'info', 2.0);
   }
 
   toggleMute() {
@@ -187,6 +198,8 @@ export class Game {
       this.toggleMute();
       if (this.state.is(STATES.MENU)) {
         this.menuUI.renderMainMenu({ muted: this.muted });
+      } else if (this.state.is(STATES.PAUSED)) {
+        this._renderPauseOverlay();
       }
       return;
     }
@@ -281,8 +294,20 @@ export class Game {
     }
   }
 
+  _renderPauseOverlay() {
+    const level = this.levelManager.getCurrentLevel();
+    this.pauseMenu.render({
+      levelNumber: level.number,
+      levelTitle: level.title,
+      completedTargets: this.autoclaveSystem.getCompletedCount(),
+      totalTargets: this.autoclaveSystem.getTotalCount(),
+      muted: this.muted,
+    });
+  }
+
   handleStateChange(nextState, _prevState, _payload) {
     if (nextState === STATES.MENU) {
+      this.input.resetTransient();
       this.menuUI.renderMainMenu({ muted: this.muted });
     } else if (nextState === STATES.HOW_TO_PLAY) {
       const backLabel =
@@ -293,7 +318,11 @@ export class Game {
             : 'Return to Main Menu';
       this.menuUI.renderHowToPlay({ backLabel });
     } else if (nextState === STATES.LEVEL_INTRO) {
+      this.input.resetTransient();
       this.menuUI.renderLevelIntro(this.levelManager.getCurrentLevel());
+    } else if (nextState === STATES.PAUSED) {
+      this.input.resetTransient();
+      this._renderPauseOverlay();
     } else if (nextState === STATES.PLAYING) {
       this.menuUI.clear();
     }
