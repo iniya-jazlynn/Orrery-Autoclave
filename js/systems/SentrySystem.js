@@ -1,5 +1,5 @@
 import { Sentry, SENTRY_STATES } from '../entities/Sentry.js';
-import { clamp, distance } from '../utils/math.js';
+import { clamp, distanceSquared } from '../utils/math.js';
 
 /**
  * Coordinates patrolling clockwork sentries along the central walkway
@@ -65,9 +65,11 @@ export class SentrySystem {
 
       let proximityFactor = 0.65;
       if (soundOrigin) {
-        const dist = distance(sentry.x, sentry.y, soundOrigin.x, soundOrigin.y);
-        if (dist <= sentry.hearingRadius) {
-          proximityFactor = 1.35 - (dist / sentry.hearingRadius) * 0.6;
+        const distSq = distanceSquared(sentry.x, sentry.y, soundOrigin.x, soundOrigin.y);
+        const hearSq = sentry.hearingRadius * sentry.hearingRadius;
+        if (distSq <= hearSq) {
+          const ratio = Math.sqrt(distSq) / sentry.hearingRadius;
+          proximityFactor = 1.35 - ratio * 0.6;
         } else {
           proximityFactor = 0.35;
         }

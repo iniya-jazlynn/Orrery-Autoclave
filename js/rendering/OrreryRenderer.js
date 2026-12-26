@@ -5,6 +5,19 @@ import { degToRad, polarToCartesian } from '../utils/math.js';
  * Renders brass celestial orrery housings, engraved rings, planetary arms, and standby bays.
  */
 export class OrreryRenderer {
+  constructor() {
+    // Precompute 24 graduation tick unit vectors to avoid trig calls per frame per lane
+    this.tickVectors = [];
+    for (let deg = 0; deg < 360; deg += 15) {
+      const rad = degToRad(deg - 90);
+      this.tickVectors.push({
+        cos: Math.cos(rad),
+        sin: Math.sin(rad),
+        major: deg % 45 === 0,
+      });
+    }
+  }
+
   render(ctx, orreries, selectedLaneId, elapsedTime, retrogradeState = null) {
     for (const orrery of orreries) {
       if (!orrery.active) {
@@ -93,21 +106,19 @@ export class OrreryRenderer {
     ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Degree tick graduations
+    // Degree tick graduations (precomputed unit vectors)
     ctx.save();
     ctx.translate(cx, cy);
-    for (let deg = 0; deg < 360; deg += 15) {
-      const rad = degToRad(deg - 90);
-      const major = deg % 45 === 0;
-      const r0 = outerRadius - (major ? 14 : 9);
+    for (const tick of this.tickVectors) {
+      const r0 = outerRadius - (tick.major ? 14 : 9);
       const r1 = outerRadius - 3;
-      ctx.strokeStyle = major
+      ctx.strokeStyle = tick.major
         ? withAlpha(COLORS.brassBright, 0.7)
         : withAlpha(COLORS.brassMid, 0.35);
-      ctx.lineWidth = major ? 1.8 : 1;
+      ctx.lineWidth = tick.major ? 1.8 : 1;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(rad) * r0, Math.sin(rad) * r0);
-      ctx.lineTo(Math.cos(rad) * r1, Math.sin(rad) * r1);
+      ctx.moveTo(tick.cos * r0, tick.sin * r0);
+      ctx.lineTo(tick.cos * r1, tick.sin * r1);
       ctx.stroke();
     }
     ctx.restore();

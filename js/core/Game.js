@@ -119,14 +119,30 @@ export class Game {
     });
     this.levelElapsedTime = 0;
     this.levelOutcomeHandled = false;
-    this.interactiveZones = [];
     this.prevAlignedByLane.clear();
     this.input.resetTransient();
     this.notifications.reset();
     this.effectsRenderer.reset();
     this.tutorialGuide.configure(Boolean(level.enableTutorial));
     this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
+    this.refreshInteractiveZones();
     return level;
+  }
+
+  refreshInteractiveZones() {
+    this.interactiveZones = this.hudRenderer.buildZones(
+      {
+        muted: this.muted,
+        totalTargets: this.autoclaveSystem.getTotalCount(),
+      },
+      {
+        onToggleMute: () => this.toggleMute(),
+        onPause: () => this.handleInputAction('pause'),
+        onRestart: () => this.handleInputAction('restart'),
+        onSwitchLane: () => this.handleInputAction('switch_target'),
+        onToggleSterilize: () => this.toggleSelectedAutoclave(),
+      }
+    );
   }
 
   startNewGame() {
@@ -171,6 +187,7 @@ export class Game {
 
   toggleMute() {
     this.muted = this.audio.toggleMute();
+    this.refreshInteractiveZones();
     return this.muted;
   }
 
@@ -295,6 +312,8 @@ export class Game {
 
     if (ptr.isDown && hoveredZone && hoveredZone.holdAction) {
       this.input.setHeldControlAction(hoveredZone.holdAction);
+    } else if (ptr.isDown && !hoveredZone) {
+      this.input.setHeldControlAction(null);
     }
 
     const clicks = this.input.consumeClicks();
@@ -432,14 +451,6 @@ export class Game {
       }
 
       this.notifications.update(dt);
-      const hudModel = this.buildHUDModel();
-      this.interactiveZones = this.hudRenderer.buildZones(hudModel, {
-        onToggleMute: () => this.toggleMute(),
-        onPause: () => this.handleInputAction('pause'),
-        onRestart: () => this.handleInputAction('restart'),
-        onSwitchLane: () => this.handleInputAction('switch_target'),
-        onToggleSterilize: () => this.toggleSelectedAutoclave(),
-      });
       this.processCanvasPointer();
 
       const selectedLaneId = this.autoclaveSystem.getSelectedLaneId();
@@ -644,15 +655,6 @@ export class Game {
       this.effectsRenderer.render(ctx);
 
       const hudModel = this.buildHUDModel();
-      if (this.interactiveZones.length === 0) {
-        this.interactiveZones = this.hudRenderer.buildZones(hudModel, {
-          onToggleMute: () => this.toggleMute(),
-          onPause: () => this.handleInputAction('pause'),
-          onRestart: () => this.handleInputAction('restart'),
-          onSwitchLane: () => this.handleInputAction('switch_target'),
-          onToggleSterilize: () => this.toggleSelectedAutoclave(),
-        });
-      }
       this.hudRenderer.render(ctx, hudModel, this.interactiveZones, this.input.pointer);
       this.tutorialGuide.render(ctx, hudModel);
     }
