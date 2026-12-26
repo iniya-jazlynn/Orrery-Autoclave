@@ -10,6 +10,7 @@ import { SterilizationSystem } from '../systems/SterilizationSystem.js';
 import { RetrogradeSystem } from '../systems/RetrogradeSystem.js';
 import { SentrySystem } from '../systems/SentrySystem.js';
 import { NoiseSystem } from '../systems/NoiseSystem.js';
+import { CollisionSystem } from '../systems/CollisionSystem.js';
 import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
@@ -92,6 +93,8 @@ export class Game {
     this.retrogradeSystem = new RetrogradeSystem();
     this.sentrySystem = new SentrySystem();
     this.noiseSystem = new NoiseSystem();
+    this.collisionSystem = new CollisionSystem();
+    this.interactiveZones = [];
     this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
 
     this.orrerySystem.configure(DEFAULT_LANES);
@@ -137,6 +140,24 @@ export class Game {
     return this.muted;
   }
 
+  toggleSelectedAutoclave(targetChamber = null) {
+    const chamber = targetChamber || this.autoclaveSystem.getSelected();
+    if (!chamber) {
+      return;
+    }
+    const arm = this.armSystem.getArm(chamber.laneId);
+    const isSafe = this.pressureSystem.isSafe(chamber.laneId);
+    const isBlocked = Boolean(this.lastRetrogradeSnapshot?.blockedByLane?.get(chamber.laneId));
+    const canEngage = Boolean(arm && arm.isAligned && isSafe && !isBlocked);
+    const res = chamber.toggleEngage(canEngage);
+    if (res.changed) {
+      this.noiseSystem.addSpike(this.noiseSystem.config.engageSpike, {
+        x: chamber.x,
+        y: chamber.y,
+      });
+    }
+  }
+
   handleInputAction(action) {
     if (action === 'toggle_mute') {
       this.toggleMute();
@@ -159,12 +180,62 @@ export class Game {
     if (action === 'switch_target') {
       this.autoclaveSystem.cycleSelection();
     } else if (action === 'activate') {
-      const chamber = this.autoclaveSystem.getSelected();
+      this.toggleSelectedAutoclave();
+    }
+  }
+
+  processCanvasPointer() {
+    const ptr = this.input.pointer;
+    const hoveredZone = this.collisionSystem.hitTestZones(ptr.x, ptr.y, this.interactiveZones);
+    const hoveredChamber = this.collisionSystem.hitTestAutoclaves(
+      ptr.x,
+      ptr.y,
+      this.autoclaveSystem.getAll()
+    );
+    const hoveredOrrery = this.collisionSystem.hitTestOrreries(
+      ptr.x,
+      ptr.y,
+      this.orrerySystem.orreries
+    );
+
+    const isInteractive = Boolean(hoveredZone || hoveredChamber || hoveredOrrery);
+    this.canvasManager.setCursor(isInteractive ? 'pointer' : 'default');
+
+    if (ptr.isDown && hoveredZone && hoveredZone.holdAction) {
+      this.input.setHeldControlAction(hoveredZone.holdAction);
+    }
+
+    const clicks = this.input.consumeClicks();
+    for (const click of clicks) {
+      const zone = this.collisionSystem.hitTestZones(click.x, click.y, this.interactiveZones);
+      if (zone) {
+        if (zone.onClick) {
+          zone.onClick();
+        }
+        if (zone.holdAction) {
+          this.input.setHeldControlAction(zone.holdAction);
+        }
+        continue;
+      }
+
+      const chamber = this.collisionSystem.hitTestAutoclaves(
+        click.x,
+        click.y,
+        this.autoclaveSystem.getAll()
+      );
       if (chamber) {
-        const arm = this.armSystem.getArm(chamber.laneId);
-        const isSafe = this.pressureSystem.isSafe(chamber.laneId);
-        const canEngage = Boolean(arm && arm.isAligned && isSafe);
-        chamber.toggleEngage(canEngage);
+        this.autoclaveSystem.selectLane(chamber.laneId);
+        this.toggleSelectedAutoclave(chamber);
+        continue;
+      }
+
+      const orrery = this.collisionSystem.hitTestOrreries(
+        click.x,
+        click.y,
+        this.orrerySystem.orreries
+      );
+      if (orrery) {
+        this.autoclaveSystem.selectLane(orrery.id);
       }
     }
   }
@@ -183,6 +254,8 @@ export class Game {
     }
 
     if (this.state.isGameplayActive()) {
+      this.processCanvasPointer();
+
       const selectedLaneId = this.autoclaveSystem.getSelectedLaneId();
       const retro = this.retrogradeSystem.update(dt, this.orrerySystem, this.armSystem);
       this.lastRetrogradeSnapshot = retro;
@@ -197,6 +270,17 @@ export class Game {
         retro.orbitalDirection,
         retro.driftMultiplier
       );
+
+      // Physical circle-collision check between planetary body and epicycle arm during retrograde
+      const planetCollisions = this.collisionSystem.detectPlanetaryArmCollisions(
+        this.orrerySystem,
+        this.armSystem
+      );
+      if (retro.phase === 'RETROGRADE' && planetCollisions.size > 0) {
+        for (const laneId of planetCollisions) {
+          retro.blockedByLane.set(laneId, true);
+        }
+      }
 
       const pressureDir = this.input.getPressureDirection();
       const pressureResult = this.pressureSystem.update(
@@ -237,10 +321,17 @@ export class Game {
         origin: soundOrigin,
       });
 
+      this.collisionSystem.evaluateSentryProximity(
+        this.sentrySystem.getAll(),
+        noiseState.origin,
+        noiseState.level
+      );
       this.sentrySystem.update(dt, noiseState.level, noiseState.origin);
+    } else {
+      this.canvasManager.setCursor('default');
+      this.input.consumeClicks();
     }
 
-    this.input.consumeClicks();
     this.input.endFrame();
   }
 
