@@ -18,6 +18,7 @@ import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
 import { SpriteRenderer } from '../rendering/SpriteRenderer.js';
 import { HUDRenderer } from '../rendering/HUDRenderer.js';
 import { MenuUI } from '../ui/Menu.js';
+import { TutorialGuide } from '../ui/Tutorial.js';
 import { NotificationManager } from '../ui/Notifications.js';
 
 /**
@@ -57,11 +58,16 @@ export class Game {
     this.orreryRenderer = new OrreryRenderer();
     this.spriteRenderer = new SpriteRenderer();
     this.hudRenderer = new HUDRenderer();
+    this.tutorialGuide = new TutorialGuide();
     this.notifications = new NotificationManager();
+    this.howToPlayReturnState = STATES.MENU;
 
     this.menuUI = new MenuUI(overlayRoot, {
       onStartGame: () => this.startNewGame(),
-      onHowToPlay: () => this.state.transition(STATES.HOW_TO_PLAY),
+      onHowToPlay: () => this.openHowToPlay(),
+      onCloseHowToPlay: () => this.state.transition(this.howToPlayReturnState),
+      onBeginLevel: () => this.state.transition(STATES.PLAYING),
+      onReturnToMenu: () => this.state.transition(STATES.MENU),
       onToggleMute: () => this.toggleMute(),
     });
 
@@ -98,6 +104,7 @@ export class Game {
     this.levelOutcomeHandled = false;
     this.interactiveZones = [];
     this.notifications.reset();
+    this.tutorialGuide.configure(Boolean(level.enableTutorial));
     this.lastRetrogradeSnapshot = this.retrogradeSystem.getSnapshot();
     return level;
   }
@@ -105,7 +112,14 @@ export class Game {
   startNewGame() {
     this.totalRunTime = 0;
     this.loadLevel(0);
-    this.state.transition(STATES.PLAYING);
+    this.state.transition(STATES.LEVEL_INTRO);
+  }
+
+  openHowToPlay() {
+    if (this.state.current !== STATES.HOW_TO_PLAY) {
+      this.howToPlayReturnState = this.state.current;
+    }
+    this.state.transition(STATES.HOW_TO_PLAY);
   }
 
   restartCurrentLevel() {
@@ -188,6 +202,13 @@ export class Game {
       return;
     }
 
+    if (action === 'confirm') {
+      if (this.state.is(STATES.LEVEL_INTRO)) {
+        this.state.transition(STATES.PLAYING);
+      }
+      return;
+    }
+
     if (!this.state.isGameplayActive()) {
       return;
     }
@@ -263,6 +284,16 @@ export class Game {
   handleStateChange(nextState, _prevState, _payload) {
     if (nextState === STATES.MENU) {
       this.menuUI.renderMainMenu({ muted: this.muted });
+    } else if (nextState === STATES.HOW_TO_PLAY) {
+      const backLabel =
+        this.howToPlayReturnState === STATES.PAUSED
+          ? 'Return to Pause Menu'
+          : this.howToPlayReturnState === STATES.LEVEL_INTRO
+            ? 'Back to Level Briefing'
+            : 'Return to Main Menu';
+      this.menuUI.renderHowToPlay({ backLabel });
+    } else if (nextState === STATES.LEVEL_INTRO) {
+      this.menuUI.renderLevelIntro(this.levelManager.getCurrentLevel());
     } else if (nextState === STATES.PLAYING) {
       this.menuUI.clear();
     }
@@ -501,6 +532,7 @@ export class Game {
         });
       }
       this.hudRenderer.render(ctx, hudModel, this.interactiveZones, this.input.pointer);
+      this.tutorialGuide.render(ctx, hudModel);
     }
   }
 }
