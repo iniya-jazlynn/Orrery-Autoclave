@@ -15,7 +15,9 @@ import { BackgroundRenderer } from '../rendering/BackgroundRenderer.js';
 import { MenuRenderer } from '../rendering/MenuRenderer.js';
 import { OrreryRenderer } from '../rendering/OrreryRenderer.js';
 import { SpriteRenderer } from '../rendering/SpriteRenderer.js';
+import { HUDRenderer } from '../rendering/HUDRenderer.js';
 import { MenuUI } from '../ui/Menu.js';
+import { NotificationManager } from '../ui/Notifications.js';
 
 const DEFAULT_LANES = [
   {
@@ -110,6 +112,9 @@ export class Game {
     this.menuRenderer = new MenuRenderer();
     this.orreryRenderer = new OrreryRenderer();
     this.spriteRenderer = new SpriteRenderer();
+    this.hudRenderer = new HUDRenderer();
+    this.notifications = new NotificationManager();
+    this.levelElapsedTime = 0;
     this.menuUI = new MenuUI(overlayRoot, {
       onStartGame: () => this.startNewGame(),
       onHowToPlay: () => this.state.transition(STATES.HOW_TO_PLAY),
@@ -155,7 +160,33 @@ export class Game {
         x: chamber.x,
         y: chamber.y,
       });
+      this.notifications.push(res.reason, res.engaged ? 'safe' : 'info', 2.2);
+    } else if (res.reason) {
+      this.notifications.push(res.reason, 'warn', 2.2);
     }
+  }
+
+  buildHUDModel() {
+    const selectedChamber = this.autoclaveSystem.getSelected();
+    const selectedLaneId = selectedChamber ? selectedChamber.laneId : null;
+    return {
+      levelNumber: 1,
+      levelTitle: 'Controlled Calibration',
+      objectiveShort: 'Align arm, hold SAFE pressure, sterilize TRAY A-01',
+      completedTargets: this.autoclaveSystem.getCompletedCount(),
+      totalTargets: this.autoclaveSystem.getTotalCount(),
+      levelTime: this.levelElapsedTime,
+      retrograde: this.lastRetrogradeSnapshot,
+      noiseLevel: this.noiseSystem.level,
+      noiseBand: this.noiseSystem.getBand(),
+      sentryState: this.sentrySystem.getHighestState(),
+      sentryAwareness: this.sentrySystem.getMaxAwareness(),
+      selectedChamber,
+      selectedArm: selectedLaneId ? this.armSystem.getArm(selectedLaneId) : null,
+      selectedPressure: selectedLaneId ? this.pressureSystem.getLane(selectedLaneId) : null,
+      muted: this.muted,
+      notification: this.notifications.getActive(),
+    };
   }
 
   handleInputAction(action) {
@@ -254,6 +285,16 @@ export class Game {
     }
 
     if (this.state.isGameplayActive()) {
+      this.levelElapsedTime += dt;
+      this.notifications.update(dt);
+      const hudModel = this.buildHUDModel();
+      this.interactiveZones = this.hudRenderer.buildZones(hudModel, {
+        onToggleMute: () => this.toggleMute(),
+        onPause: () => this.handleInputAction('pause'),
+        onRestart: () => this.handleInputAction('restart'),
+        onSwitchLane: () => this.handleInputAction('switch_target'),
+        onToggleSterilize: () => this.toggleSelectedAutoclave(),
+      });
       this.processCanvasPointer();
 
       const selectedLaneId = this.autoclaveSystem.getSelectedLaneId();
@@ -380,6 +421,18 @@ export class Game {
       for (const sentry of this.sentrySystem.getAll()) {
         this.spriteRenderer.renderSentry(ctx, sentry, this.noiseSystem.level, this.elapsedTime);
       }
+
+      const hudModel = this.buildHUDModel();
+      if (this.interactiveZones.length === 0) {
+        this.interactiveZones = this.hudRenderer.buildZones(hudModel, {
+          onToggleMute: () => this.toggleMute(),
+          onPause: () => this.handleInputAction('pause'),
+          onRestart: () => this.handleInputAction('restart'),
+          onSwitchLane: () => this.handleInputAction('switch_target'),
+          onToggleSterilize: () => this.toggleSelectedAutoclave(),
+        });
+      }
+      this.hudRenderer.render(ctx, hudModel, this.interactiveZones, this.input.pointer);
     }
   }
 }
